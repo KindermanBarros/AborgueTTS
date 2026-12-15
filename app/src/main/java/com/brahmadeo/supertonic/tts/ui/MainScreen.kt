@@ -84,6 +84,8 @@ fun MainScreen(
 
     sibilanceMode: Int,
     onSibilanceModeChange: (Int) -> Unit,
+    narrationProfile: String = "natural",
+    onNarrationProfileChange: (String) -> Unit = {},
 
     onResetClick: () -> Unit,
     onSavedAudioClick: () -> Unit,
@@ -431,6 +433,22 @@ fun MainScreen(
                             valueRange = 1f..10f,
                             steps = 8,
                             displayValue = "$steps steps"
+                        )
+
+                        val narrationCodes = listOf("natural", "compact", "audiobook")
+                        val narrationLabels = listOf(
+                            stringResource(AppR.string.narration_natural),
+                            stringResource(AppR.string.narration_compact),
+                            stringResource(AppR.string.narration_audiobook)
+                        )
+                        DropdownSelector(
+                            label = stringResource(AppR.string.narration_profile),
+                            options = narrationLabels,
+                            selectedOption = narrationLabels[narrationCodes.indexOf(narrationProfile).coerceAtLeast(0)],
+                            onOptionSelected = { selected ->
+                                val index = narrationLabels.indexOf(selected)
+                                if (index >= 0) onNarrationProfileChange(narrationCodes[index])
+                            }
                         )
 
                         val sibilanceOptions = listOf(
