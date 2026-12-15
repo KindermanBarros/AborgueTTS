@@ -40,6 +40,7 @@ object SupertonicTTS {
     private external fun close(ptr: Long)
     private external fun reset(ptr: Long)
     private external fun nativeChunkText(text: String, lang: String): String
+    private external fun nativeChunkPlan(text: String, lang: String): String
 
     @Synchronized
     fun isInitialized(modelPath: String): Boolean {
@@ -182,6 +183,22 @@ object SupertonicTTS {
     fun reset() {
         if (nativePtr != 0L) {
             reset(nativePtr)
+        }
+    }
+
+    data class PlannedChunk(val text: String, val pauseMs: Int)
+
+    fun planText(text: String, lang: String): List<PlannedChunk> {
+        return try {
+            val items = org.json.JSONArray(nativeChunkPlan(text, lang))
+            List(items.length()) { index ->
+                val item = items.getJSONObject(index)
+                PlannedChunk(item.getString("text"), item.getInt("pauseMs"))
+            }
+        } catch (_: UnsatisfiedLinkError) {
+            chunkText(text, lang).map { PlannedChunk(it, 100) }
+        } catch (_: Exception) {
+            chunkText(text, lang).map { PlannedChunk(it, 100) }
         }
     }
 
