@@ -335,7 +335,32 @@ pub fn write_wav_file<P: AsRef<Path>>(
 // Text Chunking
 // ============================================================================ 
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PauseBoundary { Continuation, Clause, Sentence, Ellipsis, Paragraph }
+
+fn boundary_after(text: &str) -> PauseBoundary {
+    let end = text.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '”' | '’' | '»' | '」' | '』' | ')' | '）' | ']' | '】'));
+    if end.ends_with("...") || end.ends_with('…') {
+        PauseBoundary::Ellipsis
+    } else if end.ends_with(|c: char| matches!(c, '.' | '!' | '?' | '。' | '！' | '？' | '।' | '॥' | '؟')) {
+        PauseBoundary::Sentence
+    } else if end.ends_with(|c: char| matches!(c, ',' | ';' | ':' | '，' | '；' | '：' | '、' | '،' | '؛' | '—')) {
+        PauseBoundary::Clause
+    } else {
+        PauseBoundary::Continuation
+    }
+}
+
+struct SpeechChunk {
+    text: String,
+    boundary: PauseBoundary,
+}
+
 pub fn chunk_text(text: &str, lang: &str, max_len: Option<usize>) -> Vec<String> {
+    plan_chunks(text, lang, max_len).into_iter().map(|c| c.text).collect()
+}
+
+fn plan_chunks(text: &str, lang: &str, max_len: Option<usize>) -> Vec<SpeechChunk> {
     let normalizer = get_normalizer(lang);
     // Preserve the existing byte budget, including for CJK, but never cut UTF-8.
     let max_len = max_len.unwrap_or_else(|| normalizer.max_chunk_len()).max(4);
@@ -344,6 +369,7 @@ pub fn chunk_text(text: &str, lang: &str, max_len: Option<usize>) -> Vec<String>
     let mut chunks = Vec::new();
 
     for para in para_re.split(text).map(str::trim).filter(|p| !p.is_empty()) {
+        let first_chunk = chunks.len();
         let mut current = String::new();
         for sentence in normalizer.split_sentences(para) {
             let mut rest = sentence.as_str();
@@ -356,7 +382,7 @@ pub fn chunk_text(text: &str, lang: &str, max_len: Option<usize>) -> Vec<String>
                     break;
                 }
                 if !current.trim().is_empty() {
-                    chunks.push(current.trim().to_owned());
+                    chunks.push(SpeechChunk { text: current.trim().to_owned(), boundary: boundary_after(&current) });
                     current.clear();
                     continue;
                 }
@@ -383,17 +409,20 @@ pub fn chunk_text(text: &str, lang: &str, max_len: Option<usize>) -> Vec<String>
                     .unwrap_or(hard);
                 let part = rest[..cut].trim();
                 if !part.is_empty() {
-                    chunks.push(part.to_owned());
+                    chunks.push(SpeechChunk { text: part.to_owned(), boundary: if cut == hard && clause != Some(cut) { PauseBoundary::Continuation } else { boundary_after(part) } });
                 }
                 rest = &rest[cut..];
             }
         }
         if !current.trim().is_empty() {
-            chunks.push(current.trim().to_owned());
+            chunks.push(SpeechChunk { text: current.trim().to_owned(), boundary: boundary_after(&current) });
+        }
+        if chunks.len() > first_chunk {
+            if let Some(last) = chunks.last_mut() { last.boundary = PauseBoundary::Paragraph; }
         }
     }
     if chunks.is_empty() {
-        vec![String::new()]
+        vec![SpeechChunk { text: String::new(), boundary: PauseBoundary::Continuation }]
     } else {
         chunks
     }
@@ -421,6 +450,57 @@ mod prosody_chunk_tests {
         let chunks = chunk_text(input, "en", Some(8));
         assert!(chunks.iter().all(|c| c.len() <= 8));
         assert_eq!(chunks.concat(), input);
+    }
+}
+
+// Use a bounded energy scan; never trim generated speech or breaths.
+fn edge_quiet_samples(samples: &[f32], rate: usize, leading: bool) -> usize {
+    let window = (rate / 100).max(1);
+    let limit = samples.len().min(rate);
+    let mut quiet = 0;
+    while quiet + window <= limit {
+        let block = if leading { &samples[quiet..quiet + window] }
+                    else { &samples[samples.len() - quiet - window..samples.len() - quiet] };
+        let energy = block.iter().map(|v| v * v).sum::<f32>() / window as f32;
+        if !energy.is_finite() || energy > 0.003_f32.powi(2) { break; }
+        quiet += window;
+    }
+    quiet
+}
+
+fn pause_samples(boundary: PauseBoundary, rate: usize, speed: f32, baseline: f32, trailing: usize, leading: usize) -> usize {
+    let seconds = match boundary {
+        PauseBoundary::Continuation => baseline,
+        PauseBoundary::Clause => 0.18,
+        PauseBoundary::Sentence => 0.30,
+        PauseBoundary::Ellipsis => 0.55,
+        PauseBoundary::Paragraph => 0.65,
+    };
+    let target = (seconds / speed.clamp(0.5, 3.0) * rate as f32) as usize;
+    target.saturating_sub(trailing.saturating_add(leading))
+}
+
+#[cfg(test)]
+mod adaptive_pause_tests {
+    use super::*;
+    #[test]
+    fn multilingual_boundaries() {
+        assert_eq!(boundary_after("本当？」「"), PauseBoundary::Continuation);
+        assert_eq!(boundary_after("本当？」「".trim_end_matches('「')), PauseBoundary::Sentence);
+        assert_eq!(boundary_after("انتظر…"), PauseBoundary::Ellipsis);
+        assert_eq!(boundary_after("नमस्ते।"), PauseBoundary::Sentence);
+        assert_eq!(boundary_after("Olá,"), PauseBoundary::Clause);
+        let chunks = plan_chunks("First.\n\nSecond.", "en", None);
+        assert_eq!(chunks[0].boundary, PauseBoundary::Paragraph);
+    }
+    #[test]
+    fn inserts_only_missing_silence() {
+        assert_eq!(pause_samples(PauseBoundary::Sentence, 1000, 1.0, 0.1, 100, 50), 150);
+        assert_eq!(pause_samples(PauseBoundary::Sentence, 1000, 1.0, 0.1, 400, 50), 0);
+        let mut samples = vec![0.0; 20];
+        samples.extend(vec![0.5; 20]);
+        assert_eq!(edge_quiet_samples(&samples, 1000, true), 20);
+        assert_eq!(edge_quiet_samples(&samples, 1000, false), 0);
     }
 }
 
@@ -634,11 +714,11 @@ impl TextToSpeech {
     where F: FnMut(usize, usize, Option<&[f32]>) -> bool {
         let normalizer = get_normalizer(lang);
         let max_len = normalizer.max_chunk_len();
-        let chunks = chunk_text(text, lang, Some(max_len));
+        let chunks = plan_chunks(text, lang, Some(max_len));
         let num_chunks = chunks.len();
         
         let mut wav_cat: Vec<f32> = Vec::new();
-        let mut dur_cat: f32 = 0.0;
+        let mut previous_trailing = 0usize;
 
         for (i, chunk) in chunks.iter().enumerate() {
             // Notify start of chunk (audio is None)
@@ -646,7 +726,7 @@ impl TextToSpeech {
                 return Err(anyhow::anyhow!("Synthesis cancelled by user"));
             }
             
-            let (wav, duration) = self._infer(&[chunk.clone()], &[lang.to_string()], style, total_step, speed)?;
+            let (wav, duration) = self._infer(&[chunk.text.clone()], &[lang.to_string()], style, total_step, speed)?;
 
             // Truncate audio based on predicted duration to remove trailing silence
             let dur = duration[0];
@@ -657,26 +737,25 @@ impl TextToSpeech {
                 &wav[..]
             };
 
-            // Send audio chunk
-            if !callback(i, num_chunks, Some(wav_chunk)) {
-                 return Err(anyhow::anyhow!("Synthesis cancelled by user"));
-            }
-
-            if i == 0 {
-                wav_cat.extend_from_slice(wav_chunk);
-                dur_cat = dur;
-            } else {
-                let silence_len = (silence_duration * self.sample_rate as f32) as usize;
-                let silence = vec![0.0f32; silence_len];
-                
-                wav_cat.extend_from_slice(&silence);
-                wav_cat.extend_from_slice(wav_chunk);
-                dur_cat += silence_duration + dur;
+            // Assemble once: the streaming callback receives exactly the same
+            // samples (including the boundary pause) as the returned waveform.
+            let rate = self.sample_rate as usize;
+            let missing = if i == 0 { 0 } else {
+                pause_samples(chunks[i - 1].boundary, rate, speed, silence_duration,
+                    previous_trailing, edge_quiet_samples(wav_chunk, rate, true))
+            };
+            previous_trailing = edge_quiet_samples(wav_chunk, rate, false);
+            let offset = wav_cat.len();
+            wav_cat.resize(offset + missing, 0.0);
+            wav_cat.extend_from_slice(wav_chunk);
+            if !callback(i, num_chunks, Some(&wav_cat[offset..])) {
+                return Err(anyhow::anyhow!("Synthesis cancelled by user"));
             }
         }
         callback(num_chunks, num_chunks, None);
 
-        Ok((wav_cat, dur_cat))
+        let duration = wav_cat.len() as f32 / self.sample_rate as f32;
+        Ok((wav_cat, duration))
     }
 
     #[allow(dead_code)]
