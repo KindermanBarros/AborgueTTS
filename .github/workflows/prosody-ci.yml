@@ -1,0 +1,48 @@
+name: Prosody CI
+
+on:
+  pull_request:
+  push:
+    branches: [feat/multilingual-prosody]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run native regression tests
+        working-directory: rust
+        run: cargo test --locked --lib
+  android-debug:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r29
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Configure Android toolchain
+        run: |
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
+          echo "ndk.dir=${{ steps.ndk.outputs.ndk-path }}" >> local.properties
+          echo "${{ steps.ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
+      - name: Run JVM tests and build debug APK
+        run: ./gradlew testDebugUnitTest assembleDebug -PrustTargets=arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: supertonic-debug-arm64
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
