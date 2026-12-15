@@ -234,6 +234,17 @@ pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_synthesiz
                 log::info!("Inference RTF: {:.2}x ({}s audio in {}s)", engine.last_rtf, duration, elapsed);
             }
 
+            // Raw vocoder diagnostics distinguish model artifacts from output gain.
+            if engine.tts.model_version == helper::ModelVersion::V2 && lang == "en" {
+                let peak = wav_data.iter().filter(|v| v.is_finite())
+                    .fold(0.0f32, |peak, v| peak.max(v.abs()));
+                let non_finite = wav_data.iter().filter(|v| !v.is_finite()).count();
+                let would_clip_at_old_gain = wav_data.iter()
+                    .filter(|v| v.is_finite() && v.abs() * 2.5 > 1.0).count();
+                log::info!("V2 English raw audio: samples={}, peak={:.4}, non_finite={}, would_clip_at_2_5x={}",
+                    wav_data.len(), peak, non_finite, would_clip_at_old_gain);
+            }
+
             let mut pcm_data = Vec::with_capacity(wav_data.len() * 2);
             for &sample in &wav_data {
                 let filtered = audio_filter.process(sample);
