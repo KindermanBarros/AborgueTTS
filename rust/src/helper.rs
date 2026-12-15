@@ -337,160 +337,90 @@ pub fn write_wav_file<P: AsRef<Path>>(
 
 pub fn chunk_text(text: &str, lang: &str, max_len: Option<usize>) -> Vec<String> {
     let normalizer = get_normalizer(lang);
-    let max_len = max_len.unwrap_or_else(|| normalizer.max_chunk_len());
-    let text = text.trim();
-    
-    if text.is_empty() {
-        return vec![String::new()];
-    }
-
-    // Split by paragraphs
+    // Preserve the existing byte budget, including for CJK, but never cut UTF-8.
+    let max_len = max_len.unwrap_or_else(|| normalizer.max_chunk_len()).max(4);
     static PARA_RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
     let para_re = PARA_RE.get_or_init(|| Regex::new(r"\n\s*\n").unwrap());
-    let paragraphs_raw: Vec<&str> = para_re.split(text).collect();
-    let mut paragraphs = Vec::new();
-    let mut current_para = String::new();
-
-    for para in paragraphs_raw {
-        let p = para.trim();
-        if p.is_empty() {
-            continue;
-        }
-
-        if !current_para.is_empty() {
-            if current_para.len() + p.len() + 2 > max_len || p.len() >= 80 {
-                paragraphs.push(current_para.clone());
-                current_para.clear();
-            } else {
-                let ends_with_punc = current_para.ends_with('.') || current_para.ends_with('!') || current_para.ends_with('?') || current_para.ends_with('।');
-                if !ends_with_punc {
-                    current_para.push_str(" .");
-                }
-                current_para.push(' ');
-                current_para.push_str(p);
-                continue;
-            }
-        }
-
-        if p.len() < 80 {
-            current_para.push_str(p);
-        } else {
-            paragraphs.push(p.to_string());
-        }
-    }
-    if !current_para.is_empty() {
-        paragraphs.push(current_para);
-    }
-
     let mut chunks = Vec::new();
 
-    for para in &paragraphs {
-        let para = para.trim();
-        if para.is_empty() {
-            continue;
-        }
-
-        if para.len() <= max_len {
-            chunks.push(para.to_string());
-            continue;
-        }
-
-        // Split by sentences
-        let sentences = split_sentences(para, lang);
+    for para in para_re.split(text).map(str::trim).filter(|p| !p.is_empty()) {
         let mut current = String::new();
-        let mut current_len = 0;
-
-        for sentence in sentences {
-            let sentence = sentence.trim();
-            if sentence.is_empty() {
-                continue;
-            }
-
-            let sentence_len = sentence.len();
-            if sentence_len > max_len {
-                // If sentence is longer than max_len, split by comma or space
-                if !current.is_empty() {
-                    chunks.push(current.trim().to_string());
+        for sentence in normalizer.split_sentences(para) {
+            let mut rest = sentence.as_str();
+            while !rest.is_empty() {
+                if rest.trim().is_empty() {
+                    break;
+                }
+                if current.len() + rest.len() <= max_len {
+                    current.push_str(rest);
+                    break;
+                }
+                if !current.trim().is_empty() {
+                    chunks.push(current.trim().to_owned());
                     current.clear();
-                    current_len = 0;
+                    continue;
                 }
-
-                // Try splitting by comma
-                let parts: Vec<&str> = sentence.split(',').collect();
-                for part in parts {
-                    let part = part.trim();
-                    if part.is_empty() {
-                        continue;
+                let mut hard = max_len.min(rest.len());
+                while !rest.is_char_boundary(hard) {
+                    hard -= 1;
+                }
+                let prefix = &rest[..hard];
+                let mut clause = None;
+                let mut space = None;
+                for (i, ch) in prefix.char_indices() {
+                    let end = i + ch.len_utf8();
+                    let numeric = rest[..i].chars().next_back().map_or(false, |c| c.is_numeric())
+                        && rest[end..].chars().next().map_or(false, |c| c.is_numeric());
+                    if !numeric && matches!(ch, ',' | ';' | ':' | '，' | '；' | '：' | '、' | '،' | '؛' | '—') {
+                        clause = Some(end);
                     }
-
-                    let part_len = part.len();
-                    if part_len > max_len {
-                        // Split by space as last resort
-                        let words: Vec<&str> = part.split_whitespace().collect();
-                        let mut word_chunk = String::new();
-                        let mut word_chunk_len = 0;
-
-                        for word in words {
-                            let word_len = word.len();
-                            if word_chunk_len + word_len + 1 > max_len && !word_chunk.is_empty() {
-                                chunks.push(word_chunk.trim().to_string());
-                                word_chunk.clear();
-                                word_chunk_len = 0;
-                            }
-
-                            if !word_chunk.is_empty() {
-                                word_chunk.push(' ');
-                                word_chunk_len += 1;
-                            }
-                            word_chunk.push_str(word);
-                            word_chunk_len += word_len;
-                        }
-
-                        if !word_chunk.is_empty() {
-                            chunks.push(word_chunk.trim().to_string());
-                        }
-                    } else {
-                        if current_len + part_len + 1 > max_len && !current.is_empty() {
-                            chunks.push(current.trim().to_string());
-                            current.clear();
-                            current_len = 0;
-                        }
-
-                        if !current.is_empty() {
-                            current.push_str(", ");
-                            current_len += 2;
-                        }
-                        current.push_str(part);
-                        current_len += part_len;
+                    if ch.is_whitespace() {
+                        space = Some(end);
                     }
                 }
-                continue;
+                let cut = clause.filter(|&n| n >= hard / 2)
+                    .or(space.filter(|&n| n >= hard / 2))
+                    .unwrap_or(hard);
+                let part = rest[..cut].trim();
+                if !part.is_empty() {
+                    chunks.push(part.to_owned());
+                }
+                rest = &rest[cut..];
             }
-
-            if current_len + sentence_len + 1 > max_len && !current.is_empty() {
-                chunks.push(current.trim().to_string());
-                current.clear();
-                current_len = 0;
-            }
-
-            if !current.is_empty() {
-                current.push(' ');
-                current_len += 1;
-            }
-            current.push_str(sentence);
-            current_len += sentence_len;
         }
-
-        if !current.is_empty() {
-            chunks.push(current.trim().to_string());
+        if !current.trim().is_empty() {
+            chunks.push(current.trim().to_owned());
         }
     }
-
-    chunks.retain(|c| c.chars().any(|ch| ch.is_alphanumeric()));
     if chunks.is_empty() {
         vec![String::new()]
     } else {
         chunks
+    }
+}
+
+#[cfg(test)]
+mod prosody_chunk_tests {
+    use super::chunk_text;
+
+    #[test]
+    fn preserves_paragraphs_and_punctuation() {
+        assert_eq!(chunk_text("First.\n\nSecond.", "en", Some(300)),
+            vec!["First.", "Second."]);
+        let chunks = chunk_text("Alpha beta, gamma delta; epsilon.", "en", Some(18));
+        assert_eq!(chunks.join(" "), "Alpha beta, gamma delta; epsilon.");
+    }
+
+    #[test]
+    fn bounded_utf8_and_no_reordered_text() {
+        let input = "你好世界你好世界你好世界。";
+        let chunks = chunk_text(input, "zh", Some(12));
+        assert!(chunks.iter().all(|c| c.len() <= 12));
+        assert_eq!(chunks.concat(), input);
+        let input = "abcdefghijklmnopqrstuvwxyz";
+        let chunks = chunk_text(input, "en", Some(8));
+        assert!(chunks.iter().all(|c| c.len() <= 8));
+        assert_eq!(chunks.concat(), input);
     }
 }
 
