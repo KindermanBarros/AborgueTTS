@@ -1,0 +1,43 @@
+name: Prosody checks
+on:
+  pull_request:
+  push:
+    branches: ['feat/multilingual-prosody']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r29
+      - name: Configure toolchains
+        run: |
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
+          echo "ndk.dir=${{ steps.ndk.outputs.ndk-path }}" >> local.properties
+          echo "${{ steps.ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
+          cd rust
+          rm .cargo/config.toml
+          cargo vendor vendor > .cargo/config.toml
+          printf '\n[target.aarch64-linux-android]\nlinker = "aarch64-linux-android34-clang"\n' >> .cargo/config.toml
+      - name: Rust regression tests
+        working-directory: rust
+        run: cargo test --locked --lib
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Android unit tests and debug APK
+        run: ./gradlew testDebugUnitTest assembleDebug -PrustTargets=arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prosody-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
