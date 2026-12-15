@@ -362,3 +362,24 @@ pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_getModelV
     }
 }
 
+
+#[no_mangle]
+pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_nativeChunkPlan(
+    mut env: JNIEnv,
+    _class: JClass,
+    text: JString,
+    lang: JString,
+) -> jni::sys::jstring {
+    let text: String = match env.get_string(&text) {
+        Ok(s) => s.into(),
+        Err(_) => return std::ptr::null_mut(),
+    };
+    let lang: String = match env.get_string(&lang) {
+        Ok(s) => s.into(),
+        Err(_) => return std::ptr::null_mut(),
+    };
+    match env.new_string(helper::chunk_plan_json(&text, &lang)) {
+        Ok(value) => value.into_raw(),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
