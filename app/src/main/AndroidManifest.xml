@@ -99,7 +99,12 @@
             </intent-filter>
         </activity>
 
-        <activity android:name=".orpheus.OrpheusLabActivity" android:exported="false" />
+        <!-- Keep the active synthesis/download session alive across rotation, like MainActivity. -->
+        <activity
+            android:name=".orpheus.OrpheusLabActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:screenOrientation="unspecified" />
 
         <activity android:name=".CheckDataActivity"
             android:exported="true"
