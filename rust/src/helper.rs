@@ -468,6 +468,14 @@ fn edge_quiet_samples(samples: &[f32], rate: usize, leading: bool) -> usize {
     quiet
 }
 
+// Append the exact segment delivered to streaming consumers.
+fn append_audio_segment<'a>(output: &'a mut Vec<f32>, audio: &[f32], missing: usize) -> &'a [f32] {
+    let offset = output.len();
+    output.resize(offset + missing, 0.0);
+    output.extend_from_slice(audio);
+    &output[offset..]
+}
+
 fn pause_samples(boundary: PauseBoundary, rate: usize, speed: f32, baseline: f32, trailing: usize, leading: usize) -> usize {
     let seconds = boundary_seconds(boundary, baseline);
     let target = (seconds / speed.clamp(0.5, 3.0) * rate as f32) as usize;
@@ -504,6 +512,19 @@ mod adaptive_pause_tests {
         assert_eq!(boundary_after("Olá,"), PauseBoundary::Clause);
         let chunks = plan_chunks("First.\n\nSecond.", "en", None);
         assert_eq!(chunks[0].boundary, PauseBoundary::Paragraph);
+    }
+    #[test]
+    fn streaming_and_returned_audio_match() {
+        let mut output = Vec::new();
+        let mut streamed = Vec::new();
+        let first = [0.5, 0.0];
+        let second = [0.0, 0.5];
+        streamed.extend_from_slice(append_audio_segment(&mut output, &first, 0));
+        let missing = pause_samples(PauseBoundary::Sentence, 1000, 1.0, 0.1, 1, 1);
+        streamed.extend_from_slice(append_audio_segment(&mut output, &second, missing));
+        assert_eq!(streamed, output);
+        assert_eq!(output.len(), 302);
+        assert!(output[1..301].iter().all(|&sample| sample == 0.0));
     }
     #[test]
     fn inserts_only_missing_silence() {
@@ -757,10 +778,8 @@ impl TextToSpeech {
                     previous_trailing, edge_quiet_samples(wav_chunk, rate, true))
             };
             previous_trailing = edge_quiet_samples(wav_chunk, rate, false);
-            let offset = wav_cat.len();
-            wav_cat.resize(offset + missing, 0.0);
-            wav_cat.extend_from_slice(wav_chunk);
-            if !callback(i, num_chunks, Some(&wav_cat[offset..])) {
+            let segment = append_audio_segment(&mut wav_cat, wav_chunk, missing);
+            if !callback(i, num_chunks, Some(segment)) {
                 return Err(anyhow::anyhow!("Synthesis cancelled by user"));
             }
         }
