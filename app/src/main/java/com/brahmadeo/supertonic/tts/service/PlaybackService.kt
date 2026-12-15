@@ -335,7 +335,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             
             stopPlayback(removeNotification = false)
             
-            val sentences = SupertonicTTS.planText(text, lang)
+            val sentences = SupertonicTTS.planText(text, lang, getSharedPreferences("SupertonicPrefs", MODE_PRIVATE).getString("narration_profile", "natural") ?: "natural")
             val totalSentences = sentences.size
             val validStartIndex = if (startIndex in 0 until totalSentences) startIndex else 0
             
@@ -841,7 +841,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                         SupertonicTTS.initialize(modelPath, libPath)
                     }
 
-                    val sentences = SupertonicTTS.planText(text, lang)
+                    val sentences = SupertonicTTS.planText(text, lang, getSharedPreferences("SupertonicPrefs", MODE_PRIVATE).getString("narration_profile", "natural") ?: "natural")
                     if (sentences.isEmpty()) {
                         Log.w(TAG, "Export: No sentences found")
                         return@launch
