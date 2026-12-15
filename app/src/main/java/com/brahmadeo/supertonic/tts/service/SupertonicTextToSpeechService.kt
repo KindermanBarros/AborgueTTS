@@ -303,7 +303,7 @@ class SupertonicTextToSpeechService : TextToSpeechService() {
         }
         
         try {
-            val sentences = SupertonicTTS.planText(rawText, requestedLang, getSharedPreferences("SupertonicPrefs", MODE_PRIVATE).getString("narration_profile", "natural") ?: "natural")
+            val sentences = SupertonicTTS.planText(rawText, requestedLang, getSharedPreferences("SupertonicPrefs", MODE_PRIVATE).getString("narration_profile", "natural") ?: "natural", com.brahmadeo.supertonic.tts.utils.PunctuationSettings.read(getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)))
             val pauseAssembler = com.brahmadeo.supertonic.tts.utils.AdaptivePauseAssembler()
             var success = true
             for (sentence in sentences) {
