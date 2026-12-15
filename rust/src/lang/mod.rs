@@ -244,7 +244,9 @@ pub fn split_sentences_generic(text: &str, punc_regex: &Regex, abbreviations: &[
         let punc_char = m.as_str().chars().next().unwrap();
         for abbrev in abbreviations {
             let combined = format!("{}{}", before_punc.trim(), punc_char);
-            if combined.ends_with(abbrev) {
+            if punc_char == '.' && combined.strip_suffix(abbrev).map_or(false, |prefix| {
+                prefix.chars().next_back().map_or(true, |c| !c.is_alphanumeric())
+            }) {
                 is_abbrev = true;
                 break;
             }
