@@ -335,7 +335,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             
             stopPlayback(removeNotification = false)
             
-            val sentences = textNormalizer.splitIntoSentences(text, lang)
+            val sentences = SupertonicTTS.planText(text, lang)
             val totalSentences = sentences.size
             val validStartIndex = if (startIndex in 0 until totalSentences) startIndex else 0
             
@@ -382,6 +382,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                 // Producer
                 launch {
                     var producedCount = 0
+                    val pauseAssembler = com.brahmadeo.supertonic.tts.utils.AdaptivePauseAssembler()
                     for (index in validStartIndex until totalSentences) {
                         if (SupertonicTTS.isCancelled() || !isActive) break
                         
@@ -390,7 +391,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                         }
                         if (SupertonicTTS.isCancelled() || !isActive || !isSynthesizing) break
 
-                        val sentence = sentences[index]
+                        val sentence = sentences[index].text
                         val sentenceLang = lang // Strict enforcement as per requirement
                         
                         val prefs = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
@@ -403,7 +404,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                         )
                         
                         if (audioData != null && audioData.isNotEmpty()) {
-                            channel.send(PlaybackItem(index, audioData))
+                            channel.send(PlaybackItem(index, pauseAssembler.append(audioData, SupertonicTTS.getAudioSampleRate(), 1.0f, sentences[index].pauseMs)))
                             producedCount++
                             
                             // Signal pre-buffer complete when 3 chunks are ready (2 in buffer)
@@ -840,14 +841,15 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                         SupertonicTTS.initialize(modelPath, libPath)
                     }
 
-                    val sentences = textNormalizer.splitIntoSentences(text, lang)
+                    val sentences = SupertonicTTS.planText(text, lang)
                     if (sentences.isEmpty()) {
                         Log.w(TAG, "Export: No sentences found")
                         return@launch
                     }
 
                     val outputStream = ByteArrayOutputStream()
-                    for ((index, sentence) in sentences.withIndex()) {
+                    val pauseAssembler = com.brahmadeo.supertonic.tts.utils.AdaptivePauseAssembler()
+                    for ((index, planned) in sentences.withIndex()) {
                         if (!isActive || SupertonicTTS.isCancelled()) break
                         
                         withContext(Dispatchers.Main) {
@@ -857,12 +859,12 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                         val prefs = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
                         val isAdvancedEnabled = prefs.getBoolean("is_advanced_normalization", false)
                         val sibilanceMode = prefs.getInt("sibilance_reduction_mode", 1)
-                        val normalizedText = textNormalizer.normalize(sentence, lang, isAdvancedEnabled)
+                        val normalizedText = textNormalizer.normalize(planned.text, lang, isAdvancedEnabled)
 
                         val exportSpeed = speed.coerceIn(SupertonicTTS.MIN_SPEED, SupertonicTTS.MAX_NEURAL_SPEED)
                         val audioData = SupertonicTTS.generateAudio(normalizedText, lang, stylePath, exportSpeed, 0.0f, steps, VOLUME_BOOST_FACTOR, null, sibilanceMode)
                         if (audioData != null && audioData.isNotEmpty()) {
-                            outputStream.write(audioData)
+                            outputStream.write(pauseAssembler.append(audioData, SupertonicTTS.getAudioSampleRate(), exportSpeed, planned.pauseMs))
                         } else if (SupertonicTTS.isCancelled()) {
                             break
                         }
