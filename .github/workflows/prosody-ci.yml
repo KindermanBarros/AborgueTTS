@@ -2,9 +2,11 @@ name: Prosody CI
 
 on:
   pull_request:
-  push:
-    branches: [feat/multilingual-prosody]
   workflow_dispatch:
+
+concurrency:
+  group: prosody-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -15,6 +17,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - name: Prepare locked Rust dependencies
+        working-directory: rust
+        run: |
+          rm -f .cargo/config.toml
+          mkdir -p .cargo
+          cargo vendor --locked vendor > .cargo/config.toml
       - name: Run native regression tests
         working-directory: rust
         run: cargo test --locked --lib
@@ -39,6 +47,15 @@ jobs:
           echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
           echo "ndk.dir=${{ steps.ndk.outputs.ndk-path }}" >> local.properties
           echo "${{ steps.ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
+      - name: Prepare locked Rust dependencies
+        working-directory: rust
+        run: |
+          rm -f .cargo/config.toml
+          mkdir -p .cargo
+          cargo vendor --locked vendor > .cargo/config.toml
+      - name: Configure ARM64 linker
+        working-directory: rust
+        run: printf '\n[target.aarch64-linux-android]\nlinker = "aarch64-linux-android34-clang"\n' >> .cargo/config.toml
       - name: Run JVM tests and build debug APK
         run: ./gradlew testDebugUnitTest assembleDebug -PrustTargets=arm64
       - uses: actions/upload-artifact@v4
