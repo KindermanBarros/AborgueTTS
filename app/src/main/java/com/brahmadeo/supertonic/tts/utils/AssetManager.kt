@@ -22,12 +22,10 @@ object AssetManager {
 
     fun getModelVersionForLanguage(lang: String): String {
         val cleanLang = lang.lowercase().substringBefore("-").substringBefore("_")
-        return when (cleanLang) {
-            "en" -> "v1"
-            "fr", "pt", "es", "ko" -> "v2"
-            else -> "v3"
-        }
+        return "v3"
     }
+
+    fun compatibleVersions(lang: String): List<String> = listOf("v3", "v2", "v1").filter { isLanguageSupported(it, lang) }
 
     fun isLanguageSupported(version: String, lang: String): Boolean {
         val cleanLang = lang.lowercase().substringBefore("-").substringBefore("_")
@@ -35,7 +33,7 @@ object AssetManager {
             "v1" -> cleanLang in V1_LANGUAGES
             "v2" -> cleanLang in V2_LANGUAGES
             "v3" -> cleanLang in V3_LANGUAGES
-            else -> true
+            else -> false
         }
     }
 
