@@ -205,4 +205,8 @@
     <string name="v1_delete_title">Delete Model v1?</string>
     <string name="v1_delete_message">Are you sure you want to delete the Model v1 assets? This will free up ~255MB of storage. You can download them again later if needed.</string>
     <string name="v1_deleted_msg">Model v1 deleted successfully</string>
+    <string name="narration_profile">Narration profile</string>
+    <string name="narration_natural">Natural</string>
+    <string name="narration_compact">Compact</string>
+    <string name="narration_audiobook">Audiobook</string>
 </resources>
