@@ -167,6 +167,16 @@ pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_synthesiz
     let start = Instant::now();
     let mut last_progress_call = Instant::now();
     
+    // V2 English diagnostic: avoid the Android caller's +8 dB fixed boost.
+    // Keep all other models and languages unchanged while isolating clipping.
+    let gain = if engine.tts.model_version == helper::ModelVersion::V2 && lang == "en" {
+        gain.min(1.0)
+    } else {
+        gain
+    };
+    log::info!("Synthesis configuration: model={:?}, lang={}, steps={}, speed={}, gain={}, filter={}",
+        engine.tts.model_version, lang, steps, speed, gain, sibilance_mode);
+
     let sample_rate = engine.tts.sample_rate as f32;
     let mut audio_filter = FilterPipeline::new(sibilance_mode, sample_rate);
     let mut audio_filter_callback = audio_filter.clone();
