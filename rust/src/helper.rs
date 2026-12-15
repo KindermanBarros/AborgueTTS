@@ -469,15 +469,27 @@ fn edge_quiet_samples(samples: &[f32], rate: usize, leading: bool) -> usize {
 }
 
 fn pause_samples(boundary: PauseBoundary, rate: usize, speed: f32, baseline: f32, trailing: usize, leading: usize) -> usize {
-    let seconds = match boundary {
+    let seconds = boundary_seconds(boundary, baseline);
+    let target = (seconds / speed.clamp(0.5, 3.0) * rate as f32) as usize;
+    target.saturating_sub(trailing.saturating_add(leading))
+}
+
+fn boundary_seconds(boundary: PauseBoundary, baseline: f32) -> f32 {
+    match boundary {
         PauseBoundary::Continuation => baseline,
         PauseBoundary::Clause => 0.18,
         PauseBoundary::Sentence => 0.30,
         PauseBoundary::Ellipsis => 0.55,
         PauseBoundary::Paragraph => 0.65,
-    };
-    let target = (seconds / speed.clamp(0.5, 3.0) * rate as f32) as usize;
-    target.saturating_sub(trailing.saturating_add(leading))
+    }
+}
+
+pub fn chunk_plan_json(text: &str, lang: &str) -> String {
+    let items: Vec<_> = plan_chunks(text, lang, None).into_iter()
+        .filter(|c| c.text.chars().any(char::is_alphanumeric))
+        .map(|c| serde_json::json!({"text": c.text, "pauseMs": (boundary_seconds(c.boundary, 0.1) * 1000.0).round() as u32}))
+        .collect();
+    serde_json::to_string(&items).unwrap_or_else(|_| "[]".to_owned())
 }
 
 #[cfg(test)]
@@ -486,7 +498,7 @@ mod adaptive_pause_tests {
     #[test]
     fn multilingual_boundaries() {
         assert_eq!(boundary_after("本当？」「"), PauseBoundary::Continuation);
-        assert_eq!(boundary_after("本当？」「".trim_end_matches('「')), PauseBoundary::Sentence);
+        assert_eq!(boundary_after("本当？」"), PauseBoundary::Sentence);
         assert_eq!(boundary_after("انتظر…"), PauseBoundary::Ellipsis);
         assert_eq!(boundary_after("नमस्ते।"), PauseBoundary::Sentence);
         assert_eq!(boundary_after("Olá,"), PauseBoundary::Clause);
