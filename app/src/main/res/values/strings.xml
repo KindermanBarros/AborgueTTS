@@ -209,4 +209,17 @@
     <string name="narration_natural">Natural</string>
     <string name="narration_compact">Compact</string>
     <string name="narration_audiobook">Audiobook</string>
+    <string name="narration_custom">Custom</string>
+    <string name="punctuation_settings_hint">Minimum pauses at synthesis boundaries, at normal speed. Existing longer pauses are preserved.</string>
+    <string name="punctuation_reset">Restore default pauses</string>
+    <string name="pause_continuation">Continuation / forced split</string>
+    <string name="pause_comma">Comma</string>
+    <string name="pause_semicolon">Semicolon</string>
+    <string name="pause_colon">Colon</string>
+    <string name="pause_interruption">Em dash / interruption</string>
+    <string name="pause_sentence">Full stop</string>
+    <string name="pause_question">Question mark</string>
+    <string name="pause_exclamation">Exclamation mark</string>
+    <string name="pause_ellipsis">Ellipsis</string>
+    <string name="pause_paragraph">Paragraph break</string>
 </resources>
