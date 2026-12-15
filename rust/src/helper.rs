@@ -336,15 +336,25 @@ pub fn write_wav_file<P: AsRef<Path>>(
 // ============================================================================ 
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PauseBoundary { Continuation, Clause, Sentence, Ellipsis, Paragraph }
+enum PauseBoundary { Continuation, Clause, Semicolon, Colon, Interruption, Sentence, Question, Exclamation, Ellipsis, Paragraph }
 
 fn boundary_after(text: &str) -> PauseBoundary {
     let end = text.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '”' | '’' | '»' | '」' | '』' | ')' | '）' | ']' | '】'));
     if end.ends_with("...") || end.ends_with('…') {
         PauseBoundary::Ellipsis
-    } else if end.ends_with(|c: char| matches!(c, '.' | '!' | '?' | '。' | '！' | '？' | '।' | '॥' | '؟')) {
+    } else if end.ends_with(|c: char| matches!(c, '?' | '？' | '؟')) {
+        PauseBoundary::Question
+    } else if end.ends_with(|c: char| matches!(c, '!' | '！')) {
+        PauseBoundary::Exclamation
+    } else if end.ends_with(|c: char| matches!(c, '.' | '。' | '।' | '॥')) {
         PauseBoundary::Sentence
-    } else if end.ends_with(|c: char| matches!(c, ',' | ';' | ':' | '，' | '；' | '：' | '、' | '،' | '؛' | '—')) {
+    } else if end.ends_with(|c: char| matches!(c, ';' | '；' | '؛')) {
+        PauseBoundary::Semicolon
+    } else if end.ends_with(|c: char| matches!(c, ':' | '：')) {
+        PauseBoundary::Colon
+    } else if end.ends_with('—') {
+        PauseBoundary::Interruption
+    } else if end.ends_with(|c: char| matches!(c, ',' | '，' | '、' | '،')) {
         PauseBoundary::Clause
     } else {
         PauseBoundary::Continuation
@@ -486,16 +496,35 @@ fn boundary_seconds(boundary: PauseBoundary, baseline: f32) -> f32 {
     match boundary {
         PauseBoundary::Continuation => baseline,
         PauseBoundary::Clause => 0.18,
-        PauseBoundary::Sentence => 0.30,
+        PauseBoundary::Semicolon => 0.24,
+        PauseBoundary::Colon => 0.28,
+        PauseBoundary::Interruption => 0.25,
+        PauseBoundary::Sentence | PauseBoundary::Question => 0.30,
+        PauseBoundary::Exclamation => 0.30,
         PauseBoundary::Ellipsis => 0.55,
         PauseBoundary::Paragraph => 0.65,
+    }
+}
+
+fn boundary_key(boundary: PauseBoundary) -> &'static str {
+    match boundary {
+        PauseBoundary::Continuation => "continuation",
+        PauseBoundary::Clause => "comma",
+        PauseBoundary::Semicolon => "semicolon",
+        PauseBoundary::Colon => "colon",
+        PauseBoundary::Interruption => "interruption",
+        PauseBoundary::Sentence => "sentence",
+        PauseBoundary::Question => "question",
+        PauseBoundary::Exclamation => "exclamation",
+        PauseBoundary::Ellipsis => "ellipsis",
+        PauseBoundary::Paragraph => "paragraph",
     }
 }
 
 pub fn chunk_plan_json(text: &str, lang: &str) -> String {
     let items: Vec<_> = plan_chunks(text, lang, None).into_iter()
         .filter(|c| c.text.chars().any(char::is_alphanumeric))
-        .map(|c| serde_json::json!({"text": c.text, "pauseMs": (boundary_seconds(c.boundary, 0.1) * 1000.0).round() as u32}))
+        .map(|c| serde_json::json!({"text": c.text, "boundary": boundary_key(c.boundary), "pauseMs": (boundary_seconds(c.boundary, 0.1) * 1000.0).round() as u32}))
         .collect();
     serde_json::to_string(&items).unwrap_or_else(|_| "[]".to_owned())
 }
@@ -506,7 +535,7 @@ mod adaptive_pause_tests {
     #[test]
     fn multilingual_boundaries() {
         assert_eq!(boundary_after("本当？」「"), PauseBoundary::Continuation);
-        assert_eq!(boundary_after("本当？」"), PauseBoundary::Sentence);
+        assert_eq!(boundary_after("本当？」"), PauseBoundary::Question);
         assert_eq!(boundary_after("انتظر…"), PauseBoundary::Ellipsis);
         assert_eq!(boundary_after("नमस्ते।"), PauseBoundary::Sentence);
         assert_eq!(boundary_after("Olá,"), PauseBoundary::Clause);
