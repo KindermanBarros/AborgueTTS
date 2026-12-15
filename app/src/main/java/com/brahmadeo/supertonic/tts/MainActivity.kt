@@ -687,6 +687,9 @@ class MainActivity : ComponentActivity() {
                         onPreferredModelEngineChange = { newEngine ->
                             onPreferredModelEngineChanged(newEngine)
                         },
+                        onOrpheusLabClick = if (com.brahmadeo.supertonic.tts.orpheus.OrpheusNative.available) ({
+                            startActivity(Intent(this, com.brahmadeo.supertonic.tts.orpheus.OrpheusLabActivity::class.java))
+                        }) else null,
                         onCustomVoicesClick = {
                             viewModel.showCustomVoicesDialog.value = true
                         },

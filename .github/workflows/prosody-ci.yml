@@ -49,8 +49,10 @@ jobs:
       - name: Run native regression tests
         working-directory: rust
         run: cargo test --locked --lib
+      - name: Install CMake for experimental Orpheus
+        run: sdkmanager "cmake;3.22.1"
       - name: Run Android unit tests and build debug APK
-        run: ./gradlew testDebugUnitTest assembleDebug -PrustTargets=arm64
+        run: ./gradlew testDebugUnitTest assembleDebug -PrustTargets=arm64 -PorpheusExperimental=true
       - uses: actions/upload-artifact@v4
         with:
           name: supertonic-debug-arm64

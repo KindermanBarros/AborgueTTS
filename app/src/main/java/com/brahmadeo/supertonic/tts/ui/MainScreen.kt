@@ -66,6 +66,7 @@ fun MainScreen(
     preferredModelEngine: String,
     onPreferredModelEngineChange: (String) -> Unit,
     onCustomVoicesClick: () -> Unit,
+    onOrpheusLabClick: (() -> Unit)? = null,
 
     isMixingEnabled: Boolean,
     onMixingEnabledChange: (Boolean) -> Unit,
@@ -182,6 +183,10 @@ fun MainScreen(
                             text = { Text(stringResource(AppR.string.action_custom_voices)) },
                             onClick = { showMenu = false; onCustomVoicesClick() }
                         )
+                        if (onOrpheusLabClick != null) {
+                            DropdownMenuItem(text = { Text("Orpheus Lab (experimental)") },
+                                onClick = { showMenu = false; onOrpheusLabClick() })
+                        }
                         if (isV2Ready && currentLangCode == "en") {
                             DropdownMenuItem(
                                 text = { Text(stringResource(AppR.string.action_delete_v2), color = MaterialTheme.colorScheme.error) },

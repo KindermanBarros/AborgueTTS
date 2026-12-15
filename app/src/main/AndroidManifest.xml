@@ -99,6 +99,8 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".orpheus.OrpheusLabActivity" android:exported="false" />
+
         <activity android:name=".CheckDataActivity"
             android:exported="true"
             android:theme="@android:style/Theme.NoDisplay">
