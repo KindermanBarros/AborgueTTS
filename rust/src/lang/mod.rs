@@ -8,6 +8,7 @@ mod fr;
 mod hi;
 mod ko;
 mod ja;
+mod multilingual;
 
 
 pub trait LanguageNormalizer: Send + Sync {
@@ -18,12 +19,16 @@ pub trait LanguageNormalizer: Send + Sync {
 }
 
 pub fn get_normalizer(lang: &str) -> &'static dyn LanguageNormalizer {
-    match lang {
+    match lang.split(['-', '_']).next().unwrap_or(lang) {
         "en" => &*en::ENGLISH_NORMALIZER,
         "fr" => &*fr::FRENCH_NORMALIZER,
         "hi" => &*hi::HINDI_NORMALIZER,
         "ko" => &*ko::KOREAN_NORMALIZER,
         "ja" => &*ja::JAPANESE_NORMALIZER,
+        "pt" => &multilingual::PORTUGUESE,
+        "es" => &multilingual::SPANISH,
+        "de" => &multilingual::GERMAN,
+        "zh" => &multilingual::CHINESE,
         _ => &default::DEFAULT_NORMALIZER,
     }
 }
