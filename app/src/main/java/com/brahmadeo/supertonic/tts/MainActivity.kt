@@ -114,6 +114,7 @@ class MainActivity : ComponentActivity() {
     )
 
     private val narrationProfile = androidx.compose.runtime.mutableStateOf("natural")
+    private val punctuationPauses = androidx.compose.runtime.mutableStateOf(com.brahmadeo.supertonic.tts.utils.PunctuationSettings.defaults)
 
     private var currentModelVersion = "v1" // "v1", "v2", or "v3"
 
@@ -756,6 +757,11 @@ class MainActivity : ComponentActivity() {
                         },
 
                         narrationProfile = narrationProfile.value,
+                        punctuationPauses = punctuationPauses.value,
+                        onPunctuationPausesChange = { values ->
+                            punctuationPauses.value = values
+                            com.brahmadeo.supertonic.tts.utils.PunctuationSettings.write(getSharedPreferences("SupertonicPrefs", MODE_PRIVATE), values)
+                        },
                         onNarrationProfileChange = { profile ->
                             narrationProfile.value = profile
                             saveStringPref("narration_profile", profile)
@@ -836,6 +842,7 @@ class MainActivity : ComponentActivity() {
     private fun loadPreferences() {
         val prefs = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
         narrationProfile.value = prefs.getString("narration_profile", "natural") ?: "natural"
+        punctuationPauses.value = com.brahmadeo.supertonic.tts.utils.PunctuationSettings.read(prefs)
         viewModel.inputText.value = "" // Do not load user text from cleartext storage
         viewModel.preferredModelEngine.value = prefs.getString("preferred_model_engine", "default") ?: "default"
         val rawLang = prefs.getString("selected_lang", MainViewModel.DEFAULT_LANG) ?: MainViewModel.DEFAULT_LANG
