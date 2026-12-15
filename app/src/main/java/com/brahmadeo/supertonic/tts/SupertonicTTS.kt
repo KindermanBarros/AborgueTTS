@@ -186,19 +186,28 @@ object SupertonicTTS {
         }
     }
 
+    fun narrationPauseMs(base: Int, profile: String): Int {
+        val scale = when (profile) {
+            "compact" -> 0.65
+            "audiobook" -> 1.35
+            else -> 1.0
+        }
+        return (base.coerceIn(0, 2000) * scale).toInt().coerceIn(0, 2000)
+    }
+
     data class PlannedChunk(val text: String, val pauseMs: Int)
 
-    fun planText(text: String, lang: String): List<PlannedChunk> {
+    fun planText(text: String, lang: String, profile: String = "natural"): List<PlannedChunk> {
         return try {
             val items = org.json.JSONArray(nativeChunkPlan(text, lang))
             List(items.length()) { index ->
                 val item = items.getJSONObject(index)
-                PlannedChunk(item.getString("text"), item.getInt("pauseMs"))
+                PlannedChunk(item.getString("text"), narrationPauseMs(item.getInt("pauseMs"), profile))
             }
         } catch (_: UnsatisfiedLinkError) {
-            chunkText(text, lang).map { PlannedChunk(it, 100) }
+            chunkText(text, lang).map { PlannedChunk(it, narrationPauseMs(100, profile)) }
         } catch (_: Exception) {
-            chunkText(text, lang).map { PlannedChunk(it, 100) }
+            chunkText(text, lang).map { PlannedChunk(it, narrationPauseMs(100, profile)) }
         }
     }
 
