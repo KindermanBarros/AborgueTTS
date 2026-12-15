@@ -335,162 +335,234 @@ pub fn write_wav_file<P: AsRef<Path>>(
 // Text Chunking
 // ============================================================================ 
 
-pub fn chunk_text(text: &str, lang: &str, max_len: Option<usize>) -> Vec<String> {
-    let normalizer = get_normalizer(lang);
-    let max_len = max_len.unwrap_or_else(|| normalizer.max_chunk_len());
-    let text = text.trim();
-    
-    if text.is_empty() {
-        return vec![String::new()];
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PauseBoundary { Continuation, Clause, Semicolon, Colon, Interruption, Sentence, Question, Exclamation, Ellipsis, Paragraph }
 
-    // Split by paragraphs
+fn boundary_after(text: &str) -> PauseBoundary {
+    let end = text.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '”' | '’' | '»' | '」' | '』' | ')' | '）' | ']' | '】'));
+    if end.ends_with("...") || end.ends_with('…') {
+        PauseBoundary::Ellipsis
+    } else if end.ends_with(|c: char| matches!(c, '?' | '？' | '؟')) {
+        PauseBoundary::Question
+    } else if end.ends_with(|c: char| matches!(c, '!' | '！')) {
+        PauseBoundary::Exclamation
+    } else if end.ends_with(|c: char| matches!(c, '.' | '。' | '।' | '॥')) {
+        PauseBoundary::Sentence
+    } else if end.ends_with(|c: char| matches!(c, ';' | '；' | '؛')) {
+        PauseBoundary::Semicolon
+    } else if end.ends_with(|c: char| matches!(c, ':' | '：')) {
+        PauseBoundary::Colon
+    } else if end.ends_with('—') {
+        PauseBoundary::Interruption
+    } else if end.ends_with(|c: char| matches!(c, ',' | '，' | '、' | '،')) {
+        PauseBoundary::Clause
+    } else {
+        PauseBoundary::Continuation
+    }
+}
+
+struct SpeechChunk {
+    text: String,
+    boundary: PauseBoundary,
+}
+
+pub fn chunk_text(text: &str, lang: &str, max_len: Option<usize>) -> Vec<String> {
+    plan_chunks(text, lang, max_len).into_iter().map(|c| c.text).collect()
+}
+
+fn plan_chunks(text: &str, lang: &str, max_len: Option<usize>) -> Vec<SpeechChunk> {
+    let normalizer = get_normalizer(lang);
+    // Preserve the existing byte budget, including for CJK, but never cut UTF-8.
+    let max_len = max_len.unwrap_or_else(|| normalizer.max_chunk_len()).max(4);
     static PARA_RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
     let para_re = PARA_RE.get_or_init(|| Regex::new(r"\n\s*\n").unwrap());
-    let paragraphs_raw: Vec<&str> = para_re.split(text).collect();
-    let mut paragraphs = Vec::new();
-    let mut current_para = String::new();
-
-    for para in paragraphs_raw {
-        let p = para.trim();
-        if p.is_empty() {
-            continue;
-        }
-
-        if !current_para.is_empty() {
-            if current_para.len() + p.len() + 2 > max_len || p.len() >= 80 {
-                paragraphs.push(current_para.clone());
-                current_para.clear();
-            } else {
-                let ends_with_punc = current_para.ends_with('.') || current_para.ends_with('!') || current_para.ends_with('?') || current_para.ends_with('।');
-                if !ends_with_punc {
-                    current_para.push_str(" .");
-                }
-                current_para.push(' ');
-                current_para.push_str(p);
-                continue;
-            }
-        }
-
-        if p.len() < 80 {
-            current_para.push_str(p);
-        } else {
-            paragraphs.push(p.to_string());
-        }
-    }
-    if !current_para.is_empty() {
-        paragraphs.push(current_para);
-    }
-
     let mut chunks = Vec::new();
 
-    for para in &paragraphs {
-        let para = para.trim();
-        if para.is_empty() {
-            continue;
-        }
-
-        if para.len() <= max_len {
-            chunks.push(para.to_string());
-            continue;
-        }
-
-        // Split by sentences
-        let sentences = split_sentences(para, lang);
+    for para in para_re.split(text).map(str::trim).filter(|p| !p.is_empty()) {
+        let first_chunk = chunks.len();
         let mut current = String::new();
-        let mut current_len = 0;
-
-        for sentence in sentences {
-            let sentence = sentence.trim();
-            if sentence.is_empty() {
-                continue;
-            }
-
-            let sentence_len = sentence.len();
-            if sentence_len > max_len {
-                // If sentence is longer than max_len, split by comma or space
-                if !current.is_empty() {
-                    chunks.push(current.trim().to_string());
+        for sentence in normalizer.split_sentences(para) {
+            let mut rest = sentence.as_str();
+            while !rest.is_empty() {
+                if rest.trim().is_empty() {
+                    break;
+                }
+                if current.len() + rest.len() <= max_len {
+                    current.push_str(rest);
+                    break;
+                }
+                if !current.trim().is_empty() {
+                    chunks.push(SpeechChunk { text: current.trim().to_owned(), boundary: boundary_after(&current) });
                     current.clear();
-                    current_len = 0;
+                    continue;
                 }
-
-                // Try splitting by comma
-                let parts: Vec<&str> = sentence.split(',').collect();
-                for part in parts {
-                    let part = part.trim();
-                    if part.is_empty() {
-                        continue;
+                let mut hard = max_len.min(rest.len());
+                while !rest.is_char_boundary(hard) {
+                    hard -= 1;
+                }
+                let prefix = &rest[..hard];
+                let mut clause = None;
+                let mut space = None;
+                for (i, ch) in prefix.char_indices() {
+                    let end = i + ch.len_utf8();
+                    let numeric = rest[..i].chars().next_back().map_or(false, |c| c.is_numeric())
+                        && rest[end..].chars().next().map_or(false, |c| c.is_numeric());
+                    if !numeric && matches!(ch, ',' | ';' | ':' | '，' | '；' | '：' | '、' | '،' | '؛' | '—') {
+                        clause = Some(end);
                     }
-
-                    let part_len = part.len();
-                    if part_len > max_len {
-                        // Split by space as last resort
-                        let words: Vec<&str> = part.split_whitespace().collect();
-                        let mut word_chunk = String::new();
-                        let mut word_chunk_len = 0;
-
-                        for word in words {
-                            let word_len = word.len();
-                            if word_chunk_len + word_len + 1 > max_len && !word_chunk.is_empty() {
-                                chunks.push(word_chunk.trim().to_string());
-                                word_chunk.clear();
-                                word_chunk_len = 0;
-                            }
-
-                            if !word_chunk.is_empty() {
-                                word_chunk.push(' ');
-                                word_chunk_len += 1;
-                            }
-                            word_chunk.push_str(word);
-                            word_chunk_len += word_len;
-                        }
-
-                        if !word_chunk.is_empty() {
-                            chunks.push(word_chunk.trim().to_string());
-                        }
-                    } else {
-                        if current_len + part_len + 1 > max_len && !current.is_empty() {
-                            chunks.push(current.trim().to_string());
-                            current.clear();
-                            current_len = 0;
-                        }
-
-                        if !current.is_empty() {
-                            current.push_str(", ");
-                            current_len += 2;
-                        }
-                        current.push_str(part);
-                        current_len += part_len;
+                    if ch.is_whitespace() {
+                        space = Some(end);
                     }
                 }
-                continue;
+                let cut = clause.filter(|&n| n >= hard / 2)
+                    .or(space.filter(|&n| n >= hard / 2))
+                    .unwrap_or(hard);
+                let part = rest[..cut].trim();
+                if !part.is_empty() {
+                    chunks.push(SpeechChunk { text: part.to_owned(), boundary: if cut == hard && clause != Some(cut) { PauseBoundary::Continuation } else { boundary_after(part) } });
+                }
+                rest = &rest[cut..];
             }
-
-            if current_len + sentence_len + 1 > max_len && !current.is_empty() {
-                chunks.push(current.trim().to_string());
-                current.clear();
-                current_len = 0;
-            }
-
-            if !current.is_empty() {
-                current.push(' ');
-                current_len += 1;
-            }
-            current.push_str(sentence);
-            current_len += sentence_len;
         }
-
-        if !current.is_empty() {
-            chunks.push(current.trim().to_string());
+        if !current.trim().is_empty() {
+            chunks.push(SpeechChunk { text: current.trim().to_owned(), boundary: boundary_after(&current) });
+        }
+        if chunks.len() > first_chunk {
+            if let Some(last) = chunks.last_mut() { last.boundary = PauseBoundary::Paragraph; }
         }
     }
-
-    chunks.retain(|c| c.chars().any(|ch| ch.is_alphanumeric()));
     if chunks.is_empty() {
-        vec![String::new()]
+        vec![SpeechChunk { text: String::new(), boundary: PauseBoundary::Continuation }]
     } else {
         chunks
+    }
+}
+
+#[cfg(test)]
+mod prosody_chunk_tests {
+    use super::chunk_text;
+
+    #[test]
+    fn preserves_paragraphs_and_punctuation() {
+        assert_eq!(chunk_text("First.\n\nSecond.", "en", Some(300)),
+            vec!["First.", "Second."]);
+        let chunks = chunk_text("Alpha beta, gamma delta; epsilon.", "en", Some(18));
+        assert_eq!(chunks.join(" "), "Alpha beta, gamma delta; epsilon.");
+    }
+
+    #[test]
+    fn bounded_utf8_and_no_reordered_text() {
+        let input = "你好世界你好世界你好世界。";
+        let chunks = chunk_text(input, "zh", Some(12));
+        assert!(chunks.iter().all(|c| c.len() <= 12));
+        assert_eq!(chunks.concat(), input);
+        let input = "abcdefghijklmnopqrstuvwxyz";
+        let chunks = chunk_text(input, "en", Some(8));
+        assert!(chunks.iter().all(|c| c.len() <= 8));
+        assert_eq!(chunks.concat(), input);
+    }
+}
+
+// Use a bounded energy scan; never trim generated speech or breaths.
+fn edge_quiet_samples(samples: &[f32], rate: usize, leading: bool) -> usize {
+    let window = (rate / 100).max(1);
+    let limit = samples.len().min(rate);
+    let mut quiet = 0;
+    while quiet + window <= limit {
+        let block = if leading { &samples[quiet..quiet + window] }
+                    else { &samples[samples.len() - quiet - window..samples.len() - quiet] };
+        let energy = block.iter().map(|v| v * v).sum::<f32>() / window as f32;
+        if !energy.is_finite() || energy > 0.003_f32.powi(2) { break; }
+        quiet += window;
+    }
+    quiet
+}
+
+// Append the exact segment delivered to streaming consumers.
+fn append_audio_segment<'a>(output: &'a mut Vec<f32>, audio: &[f32], missing: usize) -> &'a [f32] {
+    let offset = output.len();
+    output.resize(offset + missing, 0.0);
+    output.extend_from_slice(audio);
+    &output[offset..]
+}
+
+fn pause_samples(boundary: PauseBoundary, rate: usize, speed: f32, baseline: f32, trailing: usize, leading: usize) -> usize {
+    let seconds = boundary_seconds(boundary, baseline);
+    let target = (seconds / speed.clamp(0.5, 3.0) * rate as f32) as usize;
+    target.saturating_sub(trailing.saturating_add(leading))
+}
+
+fn boundary_seconds(boundary: PauseBoundary, baseline: f32) -> f32 {
+    match boundary {
+        PauseBoundary::Continuation => baseline,
+        PauseBoundary::Clause => 0.18,
+        PauseBoundary::Semicolon => 0.24,
+        PauseBoundary::Colon => 0.28,
+        PauseBoundary::Interruption => 0.25,
+        PauseBoundary::Sentence | PauseBoundary::Question => 0.30,
+        PauseBoundary::Exclamation => 0.30,
+        PauseBoundary::Ellipsis => 0.55,
+        PauseBoundary::Paragraph => 0.65,
+    }
+}
+
+fn boundary_key(boundary: PauseBoundary) -> &'static str {
+    match boundary {
+        PauseBoundary::Continuation => "continuation",
+        PauseBoundary::Clause => "comma",
+        PauseBoundary::Semicolon => "semicolon",
+        PauseBoundary::Colon => "colon",
+        PauseBoundary::Interruption => "interruption",
+        PauseBoundary::Sentence => "sentence",
+        PauseBoundary::Question => "question",
+        PauseBoundary::Exclamation => "exclamation",
+        PauseBoundary::Ellipsis => "ellipsis",
+        PauseBoundary::Paragraph => "paragraph",
+    }
+}
+
+pub fn chunk_plan_json(text: &str, lang: &str) -> String {
+    let items: Vec<_> = plan_chunks(text, lang, None).into_iter()
+        .filter(|c| c.text.chars().any(char::is_alphanumeric))
+        .map(|c| serde_json::json!({"text": c.text, "boundary": boundary_key(c.boundary), "pauseMs": (boundary_seconds(c.boundary, 0.1) * 1000.0).round() as u32}))
+        .collect();
+    serde_json::to_string(&items).unwrap_or_else(|_| "[]".to_owned())
+}
+
+#[cfg(test)]
+mod adaptive_pause_tests {
+    use super::*;
+    #[test]
+    fn multilingual_boundaries() {
+        assert_eq!(boundary_after("本当？」「"), PauseBoundary::Continuation);
+        assert_eq!(boundary_after("本当？」"), PauseBoundary::Question);
+        assert_eq!(boundary_after("انتظر…"), PauseBoundary::Ellipsis);
+        assert_eq!(boundary_after("नमस्ते।"), PauseBoundary::Sentence);
+        assert_eq!(boundary_after("Olá,"), PauseBoundary::Clause);
+        let chunks = plan_chunks("First.\n\nSecond.", "en", None);
+        assert_eq!(chunks[0].boundary, PauseBoundary::Paragraph);
+    }
+    #[test]
+    fn streaming_and_returned_audio_match() {
+        let mut output = Vec::new();
+        let mut streamed = Vec::new();
+        let first = [0.5, 0.0];
+        let second = [0.0, 0.5];
+        streamed.extend_from_slice(append_audio_segment(&mut output, &first, 0));
+        let missing = pause_samples(PauseBoundary::Sentence, 1000, 1.0, 0.1, 1, 1);
+        streamed.extend_from_slice(append_audio_segment(&mut output, &second, missing));
+        assert_eq!(streamed, output);
+        assert_eq!(output.len(), 302);
+        assert!(output[1..301].iter().all(|&sample| sample == 0.0));
+    }
+    #[test]
+    fn inserts_only_missing_silence() {
+        assert_eq!(pause_samples(PauseBoundary::Sentence, 1000, 1.0, 0.1, 100, 50), 150);
+        assert_eq!(pause_samples(PauseBoundary::Sentence, 1000, 1.0, 0.1, 400, 50), 0);
+        let mut samples = vec![0.0; 20];
+        samples.extend(vec![0.5; 20]);
+        assert_eq!(edge_quiet_samples(&samples, 1000, true), 20);
+        assert_eq!(edge_quiet_samples(&samples, 1000, false), 0);
     }
 }
 
@@ -704,11 +776,11 @@ impl TextToSpeech {
     where F: FnMut(usize, usize, Option<&[f32]>) -> bool {
         let normalizer = get_normalizer(lang);
         let max_len = normalizer.max_chunk_len();
-        let chunks = chunk_text(text, lang, Some(max_len));
+        let chunks = plan_chunks(text, lang, Some(max_len));
         let num_chunks = chunks.len();
         
         let mut wav_cat: Vec<f32> = Vec::new();
-        let mut dur_cat: f32 = 0.0;
+        let mut previous_trailing = 0usize;
 
         for (i, chunk) in chunks.iter().enumerate() {
             // Notify start of chunk (audio is None)
@@ -716,7 +788,7 @@ impl TextToSpeech {
                 return Err(anyhow::anyhow!("Synthesis cancelled by user"));
             }
             
-            let (wav, duration) = self._infer(&[chunk.clone()], &[lang.to_string()], style, total_step, speed)?;
+            let (wav, duration) = self._infer(&[chunk.text.clone()], &[lang.to_string()], style, total_step, speed)?;
 
             // Truncate audio based on predicted duration to remove trailing silence
             let dur = duration[0];
@@ -727,26 +799,23 @@ impl TextToSpeech {
                 &wav[..]
             };
 
-            // Send audio chunk
-            if !callback(i, num_chunks, Some(wav_chunk)) {
-                 return Err(anyhow::anyhow!("Synthesis cancelled by user"));
-            }
-
-            if i == 0 {
-                wav_cat.extend_from_slice(wav_chunk);
-                dur_cat = dur;
-            } else {
-                let silence_len = (silence_duration * self.sample_rate as f32) as usize;
-                let silence = vec![0.0f32; silence_len];
-                
-                wav_cat.extend_from_slice(&silence);
-                wav_cat.extend_from_slice(wav_chunk);
-                dur_cat += silence_duration + dur;
+            // Assemble once: the streaming callback receives exactly the same
+            // samples (including the boundary pause) as the returned waveform.
+            let rate = self.sample_rate as usize;
+            let missing = if i == 0 { 0 } else {
+                pause_samples(chunks[i - 1].boundary, rate, speed, silence_duration,
+                    previous_trailing, edge_quiet_samples(wav_chunk, rate, true))
+            };
+            previous_trailing = edge_quiet_samples(wav_chunk, rate, false);
+            let segment = append_audio_segment(&mut wav_cat, wav_chunk, missing);
+            if !callback(i, num_chunks, Some(segment)) {
+                return Err(anyhow::anyhow!("Synthesis cancelled by user"));
             }
         }
         callback(num_chunks, num_chunks, None);
 
-        Ok((wav_cat, dur_cat))
+        let duration = wav_cat.len() as f32 / self.sample_rate as f32;
+        Ok((wav_cat, duration))
     }
 
     #[allow(dead_code)]

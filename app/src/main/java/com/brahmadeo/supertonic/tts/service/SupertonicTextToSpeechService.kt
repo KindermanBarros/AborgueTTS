@@ -303,24 +303,31 @@ class SupertonicTextToSpeechService : TextToSpeechService() {
         }
         
         try {
-            val sentences = textNormalizer.splitIntoSentences(rawText, requestedLang)
+            val sentences = SupertonicTTS.planText(rawText, requestedLang, getSharedPreferences("SupertonicPrefs", MODE_PRIVATE).getString("narration_profile", "natural") ?: "natural", com.brahmadeo.supertonic.tts.utils.PunctuationSettings.read(getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)))
+            val pauseAssembler = com.brahmadeo.supertonic.tts.utils.AdaptivePauseAssembler()
             var success = true
             for (sentence in sentences) {
                 if (SupertonicTTS.isCancelled()) { success = false; break }
 
                 val isAdvancedEnabled = prefs.getBoolean("is_advanced_normalization", false)
                 val sibilanceMode = prefs.getInt("sibilance_reduction_mode", 1)
-                val normalizedText = textNormalizer.normalize(sentence, requestedLang, isAdvancedEnabled)
+                val normalizedText = textNormalizer.normalize(sentence.text, requestedLang, isAdvancedEnabled)
 
                 val audioData = SupertonicTTS.generateAudio(normalizedText, requestedLang, stylePath, effectiveSpeed, 0.0f, steps, VOLUME_BOOST_FACTOR, null, sibilanceMode)
 
                 if (audioData != null && audioData.isNotEmpty()) {
+                    val assembled = pauseAssembler.append(audioData, SupertonicTTS.getAudioSampleRate(), effectiveSpeed, sentence.pauseMs)
                     var offset = 0
-                    while (offset < audioData.size) {
-                        val length = 4096.coerceAtMost(audioData.size - offset)
-                        callback.audioAvailable(audioData, offset, length)
+                    while (offset < assembled.size) {
+                        if (SupertonicTTS.isCancelled()) { success = false; break }
+                        val length = callback.maxBufferSize.coerceAtMost(assembled.size - offset)
+                        if (length <= 0 || callback.audioAvailable(assembled, offset, length) != android.speech.tts.TextToSpeech.SUCCESS) {
+                            success = false
+                            break
+                        }
                         offset += length
                     }
+                    if (!success) break
                 }
             }
             if (success) callback.done() else callback.error()

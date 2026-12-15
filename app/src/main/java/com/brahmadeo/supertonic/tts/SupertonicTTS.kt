@@ -40,6 +40,7 @@ object SupertonicTTS {
     private external fun close(ptr: Long)
     private external fun reset(ptr: Long)
     private external fun nativeChunkText(text: String, lang: String): String
+    private external fun nativeChunkPlan(text: String, lang: String): String
 
     @Synchronized
     fun isInitialized(modelPath: String): Boolean {
@@ -182,6 +183,31 @@ object SupertonicTTS {
     fun reset() {
         if (nativePtr != 0L) {
             reset(nativePtr)
+        }
+    }
+
+    fun narrationPauseMs(base: Int, profile: String): Int {
+        val scale = when (profile) {
+            "compact" -> 0.65
+            "audiobook" -> 1.35
+            else -> 1.0
+        }
+        return (base.coerceIn(0, 2000) * scale).toInt().coerceIn(0, 2000)
+    }
+
+    data class PlannedChunk(val text: String, val pauseMs: Int)
+
+    fun planText(text: String, lang: String, profile: String = "natural", custom: Map<String, Int> = emptyMap()): List<PlannedChunk> {
+        return try {
+            val items = org.json.JSONArray(nativeChunkPlan(text, lang))
+            List(items.length()) { index ->
+                val item = items.getJSONObject(index)
+                PlannedChunk(item.getString("text"), com.brahmadeo.supertonic.tts.utils.PunctuationSettings.target(item.getInt("pauseMs"), item.optString("boundary", ""), profile, custom))
+            }
+        } catch (_: UnsatisfiedLinkError) {
+            chunkText(text, lang).map { PlannedChunk(it, narrationPauseMs(100, profile)) }
+        } catch (_: Exception) {
+            chunkText(text, lang).map { PlannedChunk(it, narrationPauseMs(100, profile)) }
         }
     }
 

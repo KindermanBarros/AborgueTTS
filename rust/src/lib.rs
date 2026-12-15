@@ -167,6 +167,16 @@ pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_synthesiz
     let start = Instant::now();
     let mut last_progress_call = Instant::now();
     
+    // V2 English diagnostic: avoid the Android caller's +8 dB fixed boost.
+    // Keep all other models and languages unchanged while isolating clipping.
+    let gain = if engine.tts.model_version == helper::ModelVersion::V2 && lang == "en" {
+        gain.min(1.0)
+    } else {
+        gain
+    };
+    log::info!("Synthesis configuration: model={:?}, lang={}, steps={}, speed={}, gain={}, filter={}",
+        engine.tts.model_version, lang, steps, speed, gain, sibilance_mode);
+
     let sample_rate = engine.tts.sample_rate as f32;
     let mut audio_filter = FilterPipeline::new(sibilance_mode, sample_rate);
     let mut audio_filter_callback = audio_filter.clone();
@@ -222,6 +232,17 @@ pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_synthesiz
             if duration > 0.0 {
                 engine.last_rtf = duration / elapsed;
                 log::info!("Inference RTF: {:.2}x ({}s audio in {}s)", engine.last_rtf, duration, elapsed);
+            }
+
+            // Raw vocoder diagnostics distinguish model artifacts from output gain.
+            if engine.tts.model_version == helper::ModelVersion::V2 && lang == "en" {
+                let peak = wav_data.iter().filter(|v| v.is_finite())
+                    .fold(0.0f32, |peak, v| peak.max(v.abs()));
+                let non_finite = wav_data.iter().filter(|v| !v.is_finite()).count();
+                let would_clip_at_old_gain = wav_data.iter()
+                    .filter(|v| v.is_finite() && v.abs() * 2.5 > 1.0).count();
+                log::info!("V2 English raw audio: samples={}, peak={:.4}, non_finite={}, would_clip_at_2_5x={}",
+                    wav_data.len(), peak, non_finite, would_clip_at_old_gain);
             }
 
             let mut pcm_data = Vec::with_capacity(wav_data.len() * 2);
@@ -362,3 +383,24 @@ pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_getModelV
     }
 }
 
+
+#[no_mangle]
+pub extern "system" fn Java_com_brahmadeo_supertonic_tts_SupertonicTTS_nativeChunkPlan(
+    mut env: JNIEnv,
+    _class: JClass,
+    text: JString,
+    lang: JString,
+) -> jni::sys::jstring {
+    let text: String = match env.get_string(&text) {
+        Ok(s) => s.into(),
+        Err(_) => return std::ptr::null_mut(),
+    };
+    let lang: String = match env.get_string(&lang) {
+        Ok(s) => s.into(),
+        Err(_) => return std::ptr::null_mut(),
+    };
+    match env.new_string(helper::chunk_plan_json(&text, &lang)) {
+        Ok(value) => value.into_raw(),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
