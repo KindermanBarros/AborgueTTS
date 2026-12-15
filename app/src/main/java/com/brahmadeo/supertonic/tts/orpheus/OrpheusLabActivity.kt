@@ -26,7 +26,11 @@ class OrpheusLabActivity : ComponentActivity() {
     private val snac by lazy { File(modelDir, "snac.onnx") }
     private val wav by lazy { File(cacheDir, "orpheus-test.wav") }
     private var busy by mutableStateOf(false)
-    private var status by mutableStateOf("Import the two model files to begin.")
+    private var status by mutableStateOf("Download models to begin.")
+    private var downloadJob: kotlinx.coroutines.Job? = null
+    private var downloadProgress by mutableFloatStateOf(0f)
+    private var downloading by mutableStateOf(false)
+    private var confirmDownload by mutableStateOf(false)
     private var installed by mutableIntStateOf(0)
     private var hasAudio by mutableStateOf(false)
     private var player: MediaPlayer? = null
@@ -54,6 +58,34 @@ class OrpheusLabActivity : ComponentActivity() {
         }
     }
 
+    private fun downloadModels() {
+        if (busy) return
+        busy = true
+        downloading = true
+        downloadProgress = 0f
+        status = "Checking model files..."
+        downloadJob = lifecycleScope.launch {
+            try {
+                OrpheusDownloads.install(modelDir) { message, bytes, total ->
+                    withContext(Dispatchers.Main) {
+                        downloadProgress = (bytes.toDouble() / total).toFloat().coerceIn(0f, 1f)
+                        status = "$message · ${bytes / 1_000_000} / ${total / 1_000_000} MB"
+                    }
+                }
+                installed++
+                status = "Models installed and verified. Ready for offline synthesis."
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                status = "Download paused. Tap download to resume."
+                throw e
+            } catch (e: Exception) {
+                status = e.message ?: "Download failed. Tap download to resume."
+            } finally {
+                downloading = false
+                busy = false
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -65,7 +97,18 @@ class OrpheusLabActivity : ComponentActivity() {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Orpheus Lab", style = MaterialTheme.typography.headlineMedium)
                         Text("Experimental · English · GGUF + SNAC ONNX · 24 kHz")
-                        Text("Import Q2_K GGUF and decoder_model.onnx from Hugging Face. No inference server is used.")
+                        Text("Download both models from Hugging Face (about 1.65 GB). No inference server is used.")
+                        if (confirmDownload) {
+                            AlertDialog(onDismissRequest = { confirmDownload = false },
+                                title = { Text("Download Orpheus models?") },
+                                text = { Text("About 1.65 GB. Wi-Fi recommended. Interrupted downloads can be resumed.") },
+                                confirmButton = { TextButton(onClick = { confirmDownload = false; downloadModels() }) { Text("Download") } },
+                                dismissButton = { TextButton(onClick = { confirmDownload = false }) { Text("Cancel") } })
+                        }
+                        Button(onClick = { confirmDownload = true }, enabled = !busy && OrpheusNative.available,
+                            modifier = Modifier.fillMaxWidth()) {
+                            Text(if (gguf.exists() && snac.exists()) "Verify / repair models" else "Download models")
+                        }
                         val revision = installed
                         @Suppress("UNUSED_VARIABLE") val refresh = revision
                         Text(if (gguf.exists()) "GGUF installed" else "GGUF missing")
@@ -82,8 +125,13 @@ class OrpheusLabActivity : ComponentActivity() {
                         Button(enabled = !busy && gguf.exists() && snac.exists() && text.isNotBlank() && OrpheusNative.available,
                             onClick = { synthesize(text, voice) }) { Text("Generate sample") }
                         if (busy) {
-                            LinearProgressIndicator(Modifier.fillMaxWidth())
-                            TextButton(onClick = { if (OrpheusNative.available) OrpheusNative.cancel() }) { Text("Cancel inference") }
+                            if (downloading) {
+                                LinearProgressIndicator(progress = { downloadProgress }, modifier = Modifier.fillMaxWidth())
+                                TextButton(onClick = { downloadJob?.cancel() }) { Text("Pause download") }
+                            } else {
+                                LinearProgressIndicator(Modifier.fillMaxWidth())
+                                TextButton(onClick = { if (OrpheusNative.available) OrpheusNative.cancel() }) { Text("Cancel inference") }
+                            }
                         }
                         Button(enabled = !busy && hasAudio, onClick = { playSample() }) { Text("Play sample") }
                         Text(if (OrpheusNative.available) status else "Experimental native backend is not included in this build.")
