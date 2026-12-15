@@ -113,6 +113,8 @@ class MainActivity : ComponentActivity() {
         R.string.lang_vietnamese to "vi"
     )
 
+    private val narrationProfile = androidx.compose.runtime.mutableStateOf("natural")
+
     private var currentModelVersion = "v1" // "v1", "v2", or "v3"
 
     // Service
@@ -753,6 +755,11 @@ class MainActivity : ComponentActivity() {
                             }
                         },
 
+                        narrationProfile = narrationProfile.value,
+                        onNarrationProfileChange = { profile ->
+                            narrationProfile.value = profile
+                            saveStringPref("narration_profile", profile)
+                        },
                         sibilanceMode = viewModel.sibilanceMode.intValue,
                         onSibilanceModeChange = { mode ->
                             viewModel.sibilanceMode.intValue = mode
@@ -828,6 +835,7 @@ class MainActivity : ComponentActivity() {
 
     private fun loadPreferences() {
         val prefs = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
+        narrationProfile.value = prefs.getString("narration_profile", "natural") ?: "natural"
         viewModel.inputText.value = "" // Do not load user text from cleartext storage
         viewModel.preferredModelEngine.value = prefs.getString("preferred_model_engine", "default") ?: "default"
         val rawLang = prefs.getString("selected_lang", MainViewModel.DEFAULT_LANG) ?: MainViewModel.DEFAULT_LANG
