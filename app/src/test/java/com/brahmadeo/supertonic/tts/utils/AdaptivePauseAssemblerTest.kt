@@ -40,4 +40,12 @@ class AdaptivePauseAssemblerTest {
         assertEquals(audio.size + 300, assembler.append(audio, 1000, 2f, 300).size)
         assertArrayEquals(audio, assembler.append(audio, 2000, 1f, 300))
     }
+    @Test fun insertedPauseDoesNotAccumulateAcrossChunks() {
+        val assembler = AdaptivePauseAssembler()
+        val audio = pcm(50 to 0, 100 to 12000, 50 to 0)
+        assertArrayEquals(audio, assembler.append(audio, 1000, 1f, 300))
+        val expected = ByteArray(400) + audio
+        assertArrayEquals(expected, assembler.append(audio, 1000, 1f, 300))
+        assertArrayEquals(expected, assembler.append(audio, 1000, 1f, 300))
+    }
 }
