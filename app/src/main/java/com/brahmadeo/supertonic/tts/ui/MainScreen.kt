@@ -86,6 +86,8 @@ fun MainScreen(
     onSibilanceModeChange: (Int) -> Unit,
     narrationProfile: String = "natural",
     onNarrationProfileChange: (String) -> Unit = {},
+    punctuationPauses: Map<String, Int> = com.brahmadeo.supertonic.tts.utils.PunctuationSettings.defaults,
+    onPunctuationPausesChange: (Map<String, Int>) -> Unit = {},
 
     onResetClick: () -> Unit,
     onSavedAudioClick: () -> Unit,
@@ -435,11 +437,12 @@ fun MainScreen(
                             displayValue = "$steps steps"
                         )
 
-                        val narrationCodes = listOf("natural", "compact", "audiobook")
+                        val narrationCodes = listOf("natural", "compact", "audiobook", "custom")
                         val narrationLabels = listOf(
                             stringResource(AppR.string.narration_natural),
                             stringResource(AppR.string.narration_compact),
-                            stringResource(AppR.string.narration_audiobook)
+                            stringResource(AppR.string.narration_audiobook),
+                            stringResource(AppR.string.narration_custom)
                         )
                         DropdownSelector(
                             label = stringResource(AppR.string.narration_profile),
@@ -450,6 +453,36 @@ fun MainScreen(
                                 if (index >= 0) onNarrationProfileChange(narrationCodes[index])
                             }
                         )
+
+                        if (narrationProfile == "custom") {
+                            Text(stringResource(AppR.string.punctuation_settings_hint))
+                            val labels = mapOf(
+                                "continuation" to AppR.string.pause_continuation,
+                                "comma" to AppR.string.pause_comma,
+                                "semicolon" to AppR.string.pause_semicolon,
+                                "colon" to AppR.string.pause_colon,
+                                "interruption" to AppR.string.pause_interruption,
+                                "sentence" to AppR.string.pause_sentence,
+                                "question" to AppR.string.pause_question,
+                                "exclamation" to AppR.string.pause_exclamation,
+                                "ellipsis" to AppR.string.pause_ellipsis,
+                                "paragraph" to AppR.string.pause_paragraph
+                            )
+                            com.brahmadeo.supertonic.tts.utils.PunctuationSettings.defaults.forEach { (key, default) ->
+                                val value = punctuationPauses[key] ?: default
+                                SliderWithLabel(
+                                    label = stringResource(labels.getValue(key)),
+                                    value = value.toFloat(),
+                                    onValueChange = { onPunctuationPausesChange(punctuationPauses + (key to it.toInt())) },
+                                    valueRange = 0f..2000f,
+                                    steps = 199,
+                                    displayValue = "$value ms"
+                                )
+                            }
+                            androidx.compose.material3.TextButton(onClick = {
+                                onPunctuationPausesChange(com.brahmadeo.supertonic.tts.utils.PunctuationSettings.defaults)
+                            }) { Text(stringResource(AppR.string.punctuation_reset)) }
+                        }
 
                         val sibilanceOptions = listOf(
                             stringResource(AppR.string.sibilance_off),
