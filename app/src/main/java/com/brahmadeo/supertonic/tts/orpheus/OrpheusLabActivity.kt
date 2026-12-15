@@ -147,13 +147,13 @@ class OrpheusLabActivity : ComponentActivity() {
         hasAudio = false
         player?.release()
         player = null
-        status = "Generating audio tokens on CPU..."
+        status = "Loading GGUF / generating audio tokens on CPU..."
         lifecycleScope.launch {
             try {
                 val start = android.os.SystemClock.elapsedRealtime()
                 val tokens = withContext(Dispatchers.IO) { OrpheusNative.generate(gguf.absolutePath, "$voice: $text", 1400) }
                 val tokenMs = android.os.SystemClock.elapsedRealtime() - start
-                status = "Decoding SNAC..."
+                status = "Decoding SNAC (${tokens.size} tokens)..."
                 val samples = withContext(Dispatchers.IO) {
                     SnacDecoder.decode(snac, tokens).also { writeWav(it) }
                 }
@@ -161,7 +161,13 @@ class OrpheusLabActivity : ComponentActivity() {
                 val seconds = samples.size / 24000.0
                 status = "Audio: %.2f s | Tokens: %d ms | Total: %d ms | RTF: %.2f".format(seconds, tokenMs, elapsed, elapsed / 1000.0 / seconds)
                 hasAudio = true
-            } catch (e: Exception) { status = e.message ?: "Synthesis failed" }
+            } catch (e: Exception) {
+                android.util.Log.e("OrpheusLab", "Synthesis failed at: $status", e)
+                status = "$status\nError: ${e.javaClass.simpleName}: ${e.message ?: "Unknown error"}"
+            } catch (e: LinkageError) {
+                android.util.Log.e("OrpheusLab", "Native library failure", e)
+                status = "Native library error: ${e.message}"
+            }
             finally { busy = false }
         }
     }

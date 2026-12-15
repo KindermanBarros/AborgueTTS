@@ -14,4 +14,4 @@ FetchContent_Declare(llama_cpp URL https://github.com/ggml-org/llama.cpp/archive
 FetchContent_MakeAvailable(llama_cpp)
 add_library(aborgue_orpheus SHARED orpheus.cpp)
 target_compile_features(aborgue_orpheus PRIVATE cxx_std_17)
-target_link_libraries(aborgue_orpheus PRIVATE llama)
+target_link_libraries(aborgue_orpheus PRIVATE llama log)

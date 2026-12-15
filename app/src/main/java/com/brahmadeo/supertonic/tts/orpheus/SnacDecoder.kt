@@ -34,13 +34,23 @@ object SnacDecoder {
         OrtSession.SessionOptions().use { options ->
             options.setIntraOpNumThreads(2)
             env.createSession(model.absolutePath, options).use { session ->
-                val names = listOf("codes_0", "codes_1", "codes_2")
-                require(session.inputNames == names.toSet()) { "Unexpected SNAC inputs: ${session.inputNames}" }
+                val expected = listOf("codes_0", "codes_1", "codes_2")
+                val names = if (session.inputNames == expected.toSet()) expected else {
+                    val byLevel = (0..2).map { level ->
+                        session.inputNames.singleOrNull { it.endsWith("_$level") || it == "codes$level" }
+                    }
+                    require(byLevel.all { it != null } && session.inputNames.size == 3) {
+                        "Unexpected SNAC inputs: ${session.inputNames}"
+                    }
+                    byLevel.filterNotNull()
+                }
                 val tensors = mutableListOf<OnnxTensor>()
                 try {
                     for (code in codes) tensors.add(OnnxTensor.createTensor(env, LongBuffer.wrap(code), longArrayOf(1, code.size.toLong())))
                     session.run(names.zip(tensors).toMap()).use { result ->
-                        val audio = ((result[0].value as Array<*>)[0] as Array<*>)[0] as FloatArray
+                        val output = result[0] as? OnnxTensor ?: error("SNAC output is not a tensor")
+                        val buffer = output.floatBuffer ?: error("SNAC output is not float32")
+                        val audio = FloatArray(buffer.remaining()).also { buffer.get(it) }
                         require(audio.isNotEmpty() && audio.all { it.isFinite() })
                         return ShortArray(audio.size) { (audio[it].coerceIn(-1f, 1f) * 32767f).toInt().toShort() }
                     }
