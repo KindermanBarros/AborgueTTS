@@ -1,0 +1,152 @@
+{
+  "version": 2,
+  "status": "approved",
+  "origin": "Supertone/supertonic-3",
+  "revision": "3cadd1ee6394adea1bd021217a0e650ede09a323",
+  "license": "Personal / Non-Commercial (Open RAIL-M + CC BY-NC 4.0 + CC BY 4.0)",
+  "languages": [
+    "pt-BR",
+    "en"
+  ],
+  "voice": "F1",
+  "recommended_steps": 8,
+  "tags": [
+    "narration",
+    "sad",
+    "happy",
+    "angry",
+    "fearful",
+    "emphasis"
+  ],
+  "styles": [
+    {
+      "tag": "narration",
+      "file": "F1_Expressive_PTBR.json",
+      "run_id": "lite-010",
+      "source_license": "CC BY 4.0 (CML-TTS PT-BR)",
+      "sha256": "353a7b058ad14ebd8a3dca948ed4963ec5927fb4d5d7194c443edf68883ff042",
+      "bytes": 291771
+    },
+    {
+      "tag": "sad",
+      "file": "F1_Expressive_Sad.json",
+      "run_id": "lite-005",
+      "source_license": "CC BY-NC 4.0 (Expresso)",
+      "sha256": "0c491b29bb881539cc72400fcf7a043759eebd2cfabd0c3ee7c1d3c7cda2cf64",
+      "bytes": 291802
+    },
+    {
+      "tag": "happy",
+      "file": "F1_Expressive_Happy.json",
+      "run_id": "lite-006",
+      "source_license": "CC BY-NC 4.0 (Expresso)",
+      "sha256": "5223262b693b721de61c2e7eb93bf4dff51dc6e9ba9b5f3b1e8d9f858522c806",
+      "bytes": 291691
+    },
+    {
+      "tag": "angry",
+      "file": "F1_Expressive_Angry.json",
+      "run_id": "lite-007",
+      "source_license": "CC BY-NC 4.0 (EARS)",
+      "sha256": "8bee2f31dbee5a4ef595b62178762250d941bf85cc5b96c4c38a8c07bc94ead8",
+      "bytes": 291835
+    },
+    {
+      "tag": "fearful",
+      "file": "F1_Expressive_Fearful.json",
+      "run_id": "lite-008",
+      "source_license": "CC BY-NC 4.0 (EARS)",
+      "sha256": "a0436e46b470369c11f9bbf08f169316569bb5b6bc0f1970485da6e8fbeb74b2",
+      "bytes": 291784
+    },
+    {
+      "tag": "emphasis",
+      "file": "F1_Expressive_Emphasis.json",
+      "run_id": "lite-009",
+      "source_license": "CC BY-NC 4.0 (Expresso)",
+      "sha256": "31fdbc88206e43aa10fd052b5691e0e6c225bb2461b736871fcd03aa67402a99",
+      "bytes": 291763
+    }
+  ],
+  "sample_rate": 44100,
+  "runtime": "ONNX Runtime FP32",
+  "files": [
+    {
+      "name": "F1_Expressive_PTBR.json",
+      "bytes": 291771,
+      "sha256": "353a7b058ad14ebd8a3dca948ed4963ec5927fb4d5d7194c443edf68883ff042"
+    },
+    {
+      "name": "F1_Expressive_Sad.json",
+      "bytes": 291802,
+      "sha256": "0c491b29bb881539cc72400fcf7a043759eebd2cfabd0c3ee7c1d3c7cda2cf64"
+    },
+    {
+      "name": "F1_Expressive_Happy.json",
+      "bytes": 291691,
+      "sha256": "5223262b693b721de61c2e7eb93bf4dff51dc6e9ba9b5f3b1e8d9f858522c806"
+    },
+    {
+      "name": "F1_Expressive_Angry.json",
+      "bytes": 291835,
+      "sha256": "8bee2f31dbee5a4ef595b62178762250d941bf85cc5b96c4c38a8c07bc94ead8"
+    },
+    {
+      "name": "F1_Expressive_Fearful.json",
+      "bytes": 291784,
+      "sha256": "a0436e46b470369c11f9bbf08f169316569bb5b6bc0f1970485da6e8fbeb74b2"
+    },
+    {
+      "name": "F1_Expressive_Emphasis.json",
+      "bytes": 291763,
+      "sha256": "31fdbc88206e43aa10fd052b5691e0e6c225bb2461b736871fcd03aa67402a99"
+    },
+    {
+      "name": "LICENSE",
+      "bytes": 15007,
+      "sha256": "0d944a9110fed9a9602d60e0423a272903e7bd21ab060490774efc77c2275e9f"
+    },
+    {
+      "name": "THIRD_PARTY_NOTICES.md",
+      "bytes": 776,
+      "sha256": "fc4f87f19661b687d3c96c85985b265279e309ffbb2ccd8d9daa5e30c3321831"
+    }
+  ],
+  "shared": [
+    {
+      "name": "duration_predictor.onnx",
+      "bytes": 3700147,
+      "sha256": "c3eb91414d5ff8a7a239b7fe9e34e7e2bf8a8140d8375ffb14718b1c639325db"
+    },
+    {
+      "name": "text_encoder.onnx",
+      "bytes": 36416150,
+      "sha256": "c7befd5ea8c3119769e8a6c1486c4edc6a3bc8365c67621c881bbb774b9902ff"
+    },
+    {
+      "name": "tts.json",
+      "bytes": 8253,
+      "sha256": "42078d3aef1cd43ab43021f3c54f47d2d75ceb4e75f627f118890128b06a0d09"
+    },
+    {
+      "name": "unicode_indexer.json",
+      "bytes": 277676,
+      "sha256": "9bf7346e43883a81f8645c81224f786d43c5b57f3641f6e7671a7d6c493cb24f"
+    },
+    {
+      "name": "vector_estimator.onnx",
+      "bytes": 256534781,
+      "sha256": "883ac868ea0275ef0e991524dc64f16b3c0376efd7c320af6b53f5b780d7c61c"
+    },
+    {
+      "name": "vocoder.onnx",
+      "bytes": 101424195,
+      "sha256": "085de76dd8e8d5836d6ca66826601f615939218f90e519f70ee8a36ed2a4c4ba"
+    },
+    {
+      "name": "F1.json",
+      "bytes": 292046,
+      "sha256": "bbdec6ee00231c2c742ad05483df5334cab3b52fda3ba38e6a07059c4563dbc2"
+    }
+  ]
+}

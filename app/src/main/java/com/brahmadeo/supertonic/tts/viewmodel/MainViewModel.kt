@@ -54,7 +54,7 @@ class MainViewModel : ViewModel() {
     var showDeleteVoiceConfirmDialog = mutableStateOf(false)
     var pendingDeleteVoiceFile = mutableStateOf<String?>(null)
     var showCustomVoicesDialog = mutableStateOf(false)
-    var preferredModelEngine = mutableStateOf("default") // "default", "v1", "v2", "v3"
+    var preferredModelEngine = mutableStateOf("v3") // "default", "v1", "v2", "v3"
     var pendingLangCode = ""
     var pendingEngineCode = ""
 
@@ -97,10 +97,10 @@ class MainViewModel : ViewModel() {
     }
 
     companion object {
-        const val DEFAULT_VOICE = "F3.json"
+        const val DEFAULT_VOICE = "F1_Expressive_PTBR.json"
         const val DEFAULT_VOICE_2 = "M2.json"
         const val DEFAULT_LANG = "en"
         const val DEFAULT_SPEED = 1.1f
-        const val DEFAULT_STEPS = 5
+        const val DEFAULT_STEPS = 8
     }
 }

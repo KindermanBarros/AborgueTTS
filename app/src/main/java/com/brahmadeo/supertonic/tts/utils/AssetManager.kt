@@ -131,6 +131,32 @@ object AssetManager {
         downloadVersion(context, "v3", BASE_URL_V3, V3_FILES, onProgress)
     }
 
+    fun installBundledVoiceStyles(context: Context, version: String) {
+        val assetDir = "$version/voice_styles"
+        val bundled = try {
+            context.assets.list(assetDir)
+        } catch (_: Exception) {
+            null
+        } ?: return
+        if (bundled.isEmpty()) return
+        val targetDir = File(context.filesDir, assetDir)
+        if (!targetDir.exists()) targetDir.mkdirs()
+        for (fileName in bundled) {
+            if (!fileName.endsWith(".json")) continue
+            val targetFile = File(targetDir, fileName)
+            try {
+                context.assets.open("$assetDir/$fileName").use { input ->
+                    val bytes = input.readBytes()
+                    if (!targetFile.exists() || targetFile.length() != bytes.size.toLong()) {
+                        targetFile.writeBytes(bytes)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to install bundled style $fileName: ${e.message}")
+            }
+        }
+    }
+
     fun deleteVersion(context: Context, version: String) {
         val baseDir = File(context.filesDir, version)
         if (baseDir.exists()) {
@@ -331,6 +357,8 @@ object AssetManager {
                     totalBytes
                 )
             }
+            // Install any bundled Expressive Lite styles for this model version
+            installBundledVoiceStyles(context, version)
             // All files verified/downloaded, create the ready marker
             File(baseDir, ".ready").createNewFile()
             onProgress("Ready", 1.0f, cumulativeBytesDownloaded, totalBytes)

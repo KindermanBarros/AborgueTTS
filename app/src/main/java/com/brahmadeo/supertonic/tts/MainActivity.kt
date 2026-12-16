@@ -844,7 +844,7 @@ class MainActivity : ComponentActivity() {
         narrationProfile.value = prefs.getString("narration_profile", "natural") ?: "natural"
         punctuationPauses.value = com.brahmadeo.supertonic.tts.utils.PunctuationSettings.read(prefs)
         viewModel.inputText.value = "" // Do not load user text from cleartext storage
-        viewModel.preferredModelEngine.value = prefs.getString("preferred_model_engine", "default") ?: "default"
+        viewModel.preferredModelEngine.value = prefs.getString("preferred_model_engine", "v3") ?: "v3"
         val rawLang = prefs.getString("selected_lang", MainViewModel.DEFAULT_LANG) ?: MainViewModel.DEFAULT_LANG
         val targetVersion = resolveModelVersion(rawLang)
         val sanitizedLang = AssetManager.sanitizeLanguageForModel(targetVersion, rawLang)
@@ -987,13 +987,17 @@ class MainActivity : ComponentActivity() {
             viewModel.voiceFiles[getLocalizedResource(this, lang, resId)] = filename
         }
 
+        // Install any bundled Expressive Lite styles for V3 before listing voiceDir
+        AssetManager.installBundledVoiceStyles(this, version)
+
         // Check dynamic dir for default listing
         val voiceDir = File(filesDir, "$version/voice_styles")
         if (voiceDir.exists()) {
             val files = voiceDir.listFiles { _, name -> name.endsWith(".json") }
-            files?.forEach { file ->
+            files?.sortedBy { it.name }?.forEach { file ->
                 if (!voiceResources.containsKey(file.name)) {
-                    val friendlyName = file.name.removeSuffix(".json")
+                    val friendlyName = com.brahmadeo.supertonic.tts.utils.ExpressiveStyleResolver.BUNDLED_STYLES[file.name]
+                        ?: file.name.removeSuffix(".json")
                     viewModel.voiceFiles[friendlyName] = file.name
                 }
             }
@@ -1001,7 +1005,11 @@ class MainActivity : ComponentActivity() {
 
         // Validate that currently selected voices exist in the updated map
         if (!viewModel.voiceFiles.values.contains(viewModel.selectedVoiceFile.value)) {
-            val fallbackVoice = "F3.json"
+            val fallbackVoice = if (viewModel.voiceFiles.values.contains("F1_Expressive_PTBR.json")) {
+                "F1_Expressive_PTBR.json"
+            } else {
+                "F3.json"
+            }
             viewModel.selectedVoiceFile.value = fallbackVoice
             saveStringPref("selected_voice", fallbackVoice)
         }
