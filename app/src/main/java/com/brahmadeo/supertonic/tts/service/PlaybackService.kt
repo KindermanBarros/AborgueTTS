@@ -265,7 +265,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
         val validatedSpeed = if (rawSpeed.isNaN()) 1.1f else rawSpeed
         playbackSpeed = com.brahmadeo.supertonic.tts.utils.PlaybackSpeedUtils.clampPlaybackSpeed(validatedSpeed)
         val savedLang = prefs.getString("selected_lang", "en") ?: "en"
-        val preferredEngine = prefs.getString("preferred_model_engine", "default") ?: "default"
+        val preferredEngine = prefs.getString("preferred_model_engine", "v3") ?: "v3"
         val modelVersion = com.brahmadeo.supertonic.tts.utils.AssetManager.resolveModelVersion(preferredEngine, savedLang)
         if (com.brahmadeo.supertonic.tts.utils.AssetManager.isVersionReady(this, modelVersion)) {
             val modelPath = File(filesDir, "$modelVersion/onnx").absolutePath
@@ -289,7 +289,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
             serviceScope.launch(Dispatchers.IO) {
                 val prefs = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
                 val savedLang = prefs.getString("selected_lang", "en") ?: "en"
-                val preferredEngine = prefs.getString("preferred_model_engine", "default") ?: "default"
+                val preferredEngine = prefs.getString("preferred_model_engine", "v3") ?: "v3"
                 val modelVersion = com.brahmadeo.supertonic.tts.utils.AssetManager.resolveModelVersion(preferredEngine, savedLang)
                 if (com.brahmadeo.supertonic.tts.utils.AssetManager.isVersionReady(this@PlaybackService, modelVersion)) {
                     val modelPath = File(filesDir, "$modelVersion/onnx").absolutePath
@@ -364,7 +364,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                     stylePath.contains("/v1/") || stylePath.contains("${File.separator}v1${File.separator}") -> "v1"
                     else -> {
                         val prefs = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
-                        val preferredEngine = prefs.getString("preferred_model_engine", "default") ?: "default"
+                        val preferredEngine = prefs.getString("preferred_model_engine", "v3") ?: "v3"
                         com.brahmadeo.supertonic.tts.utils.AssetManager.resolveModelVersion(preferredEngine, lang)
                     }
                 }
@@ -397,10 +397,11 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                         val prefs = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
                         val isAdvancedEnabled = prefs.getBoolean("is_advanced_normalization", false)
                         val sibilanceMode = prefs.getInt("sibilance_reduction_mode", 1)
-                        val normalizedText = textNormalizer.normalize(sentence, sentenceLang, isAdvancedEnabled)
+                        val resolved = com.brahmadeo.supertonic.tts.utils.ExpressiveStyleResolver.resolve(sentence, stylePath)
+                        val normalizedText = textNormalizer.normalize(resolved.text, sentenceLang, isAdvancedEnabled)
 
                         val audioData = SupertonicTTS.generateAudio(
-                            normalizedText, sentenceLang, stylePath, 1.0f, 0.0f, steps, VOLUME_BOOST_FACTOR, null, sibilanceMode
+                            normalizedText, sentenceLang, resolved.stylePath, 1.0f, 0.0f, steps, VOLUME_BOOST_FACTOR, null, sibilanceMode
                         )
                         
                         if (audioData != null && audioData.isNotEmpty()) {
@@ -830,7 +831,7 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                         stylePath.contains("/v1/") || stylePath.contains("${File.separator}v1${File.separator}") -> "v1"
                         else -> {
                             val prefs = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
-                            val preferredEngine = prefs.getString("preferred_model_engine", "default") ?: "default"
+                            val preferredEngine = prefs.getString("preferred_model_engine", "v3") ?: "v3"
                             com.brahmadeo.supertonic.tts.utils.AssetManager.resolveModelVersion(preferredEngine, lang)
                         }
                     }
@@ -859,10 +860,11 @@ class PlaybackService : Service(), SupertonicTTS.ProgressListener, AudioManager.
                         val prefs = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
                         val isAdvancedEnabled = prefs.getBoolean("is_advanced_normalization", false)
                         val sibilanceMode = prefs.getInt("sibilance_reduction_mode", 1)
-                        val normalizedText = textNormalizer.normalize(planned.text, lang, isAdvancedEnabled)
+                        val resolved = com.brahmadeo.supertonic.tts.utils.ExpressiveStyleResolver.resolve(planned.text, stylePath)
+                        val normalizedText = textNormalizer.normalize(resolved.text, lang, isAdvancedEnabled)
 
                         val exportSpeed = speed.coerceIn(SupertonicTTS.MIN_SPEED, SupertonicTTS.MAX_NEURAL_SPEED)
-                        val audioData = SupertonicTTS.generateAudio(normalizedText, lang, stylePath, exportSpeed, 0.0f, steps, VOLUME_BOOST_FACTOR, null, sibilanceMode)
+                        val audioData = SupertonicTTS.generateAudio(normalizedText, lang, resolved.stylePath, exportSpeed, 0.0f, steps, VOLUME_BOOST_FACTOR, null, sibilanceMode)
                         if (audioData != null && audioData.isNotEmpty()) {
                             outputStream.write(pauseAssembler.append(audioData, SupertonicTTS.getAudioSampleRate(), exportSpeed, planned.pauseMs))
                         } else if (SupertonicTTS.isCancelled()) {

@@ -49,7 +49,7 @@ class SupertonicTextToSpeechService : TextToSpeechService() {
             copyAssets()
             val prefs = attributionContext.getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
             val savedLang = prefs.getString("selected_lang", "en") ?: "en"
-            val preferredEngine = prefs.getString("preferred_model_engine", "default") ?: "default"
+            val preferredEngine = prefs.getString("preferred_model_engine", "v3") ?: "v3"
             val modelVersion = AssetManager.resolveModelVersion(preferredEngine, savedLang)
 
             val modelPath = File(filesDir, "$modelVersion/onnx").absolutePath
@@ -66,7 +66,7 @@ class SupertonicTextToSpeechService : TextToSpeechService() {
 
     private fun getCurrentModelVersion(): String {
         val prefs = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
-        val preferredEngine = prefs.getString("preferred_model_engine", "default") ?: "default"
+        val preferredEngine = prefs.getString("preferred_model_engine", "v3") ?: "v3"
         val savedLang = prefs.getString("selected_lang", "en") ?: "en"
         return AssetManager.resolveModelVersion(preferredEngine, savedLang)
     }
@@ -74,7 +74,7 @@ class SupertonicTextToSpeechService : TextToSpeechService() {
     override fun onIsLanguageAvailable(lang: String?, country: String?, variant: String?): Int {
         val language = normalizeLanguage(lang)
         val prefs = attributionContext.getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
-        val preferredEngine = prefs.getString("preferred_model_engine", "default") ?: "default"
+        val preferredEngine = prefs.getString("preferred_model_engine", "v3") ?: "v3"
         val modelVersion = AssetManager.resolveModelVersion(preferredEngine, language)
         
         if (AssetManager.isLanguageSupported(modelVersion, language)) {
@@ -137,7 +137,7 @@ class SupertonicTextToSpeechService : TextToSpeechService() {
             val langPrefix = voiceName.substringBefore("-supertonic-")
             val styleName = voiceName.substringAfter("-supertonic-")
             val prefs = attributionContext.getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
-            val preferredEngine = prefs.getString("preferred_model_engine", "default") ?: "default"
+            val preferredEngine = prefs.getString("preferred_model_engine", "v3") ?: "v3"
             val modelVersion = AssetManager.resolveModelVersion(preferredEngine, langPrefix)
             if (AssetManager.isLanguageSupported(modelVersion, langPrefix)) {
                 val sanitizedStyleName = File(styleName).name
@@ -150,7 +150,7 @@ class SupertonicTextToSpeechService : TextToSpeechService() {
 
     override fun onGetDefaultVoiceNameFor(lang: String?, country: String?, variant: String?): String {
         val prefs = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
-        val selected = prefs.getString("selected_voice", "F3.json") ?: "F3.json"
+        val selected = prefs.getString("selected_voice", "F1_Expressive_PTBR.json") ?: "F1_Expressive_PTBR.json"
         val voiceName = if (selected.endsWith(".json")) selected.substringBeforeLast(".") else selected
         
         val prefix = normalizeLanguage(lang)
@@ -255,7 +255,7 @@ class SupertonicTextToSpeechService : TextToSpeechService() {
         val requestedVoice = request.voiceName
         val requestedLang = normalizeLanguage(request.language)
         val prefs = attributionContext.getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
-        val preferredEngine = prefs.getString("preferred_model_engine", "default") ?: "default"
+        val preferredEngine = prefs.getString("preferred_model_engine", "v3") ?: "v3"
 
         val modelVersion = if (requestedVoice != null && requestedVoice.contains("-supertonic-")) {
              val langPrefix = requestedVoice.substringBefore("-supertonic-")
@@ -269,11 +269,16 @@ class SupertonicTextToSpeechService : TextToSpeechService() {
             // Sanitize fileName to prevent path traversal
             File(fileName).name + ".json"
         } else {
-            prefs.getString("selected_voice", "F3.json") ?: "F3.json"
+            prefs.getString("selected_voice", "F1_Expressive_PTBR.json") ?: "F1_Expressive_PTBR.json"
         }
 
         val voiceStyleDir = File(filesDir, "$modelVersion/voice_styles")
         var stylePath = File(voiceStyleDir, voiceFile).absolutePath
+        if (!File(stylePath).exists()) {
+            val fallback = File(voiceStyleDir, "F1.json").takeIf { it.exists() }
+                ?: File(voiceStyleDir, "F3.json")
+            stylePath = fallback.absolutePath
+        }
         
         // Ensure stylePath is within the intended directory
         if (!File(stylePath).canonicalPath.startsWith(voiceStyleDir.canonicalPath)) {
@@ -292,7 +297,7 @@ class SupertonicTextToSpeechService : TextToSpeechService() {
             }
         }
 
-        val steps = prefs.getInt("diffusion_steps", 5)
+        val steps = prefs.getInt("diffusion_steps", 8)
 
         // Ensure engine is initialized for the correct model
         val modelPath = File(filesDir, "$modelVersion/onnx").absolutePath
@@ -311,9 +316,10 @@ class SupertonicTextToSpeechService : TextToSpeechService() {
 
                 val isAdvancedEnabled = prefs.getBoolean("is_advanced_normalization", false)
                 val sibilanceMode = prefs.getInt("sibilance_reduction_mode", 1)
-                val normalizedText = textNormalizer.normalize(sentence.text, requestedLang, isAdvancedEnabled)
+                val resolved = com.brahmadeo.supertonic.tts.utils.ExpressiveStyleResolver.resolve(sentence.text, stylePath)
+                val normalizedText = textNormalizer.normalize(resolved.text, requestedLang, isAdvancedEnabled)
 
-                val audioData = SupertonicTTS.generateAudio(normalizedText, requestedLang, stylePath, effectiveSpeed, 0.0f, steps, VOLUME_BOOST_FACTOR, null, sibilanceMode)
+                val audioData = SupertonicTTS.generateAudio(normalizedText, requestedLang, resolved.stylePath, effectiveSpeed, 0.0f, steps, VOLUME_BOOST_FACTOR, null, sibilanceMode)
 
                 if (audioData != null && audioData.isNotEmpty()) {
                     val assembled = pauseAssembler.append(audioData, SupertonicTTS.getAudioSampleRate(), effectiveSpeed, sentence.pauseMs)
