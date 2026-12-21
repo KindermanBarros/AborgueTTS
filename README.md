@@ -12,11 +12,12 @@ Para variar a interpretação, experimente uma frase por vez com a voz F1.
 - `[sad:0.7] A casa ficou em silêncio.`
 - `[emphasis] A próxima parada é Manaus.`
 
-Também há suporte para `[angry]`, `[fearful]`, `[narration]` e `[neutral]`. Os perfis usam o motor V3 e funcionam na reprodução, na exportação e no serviço de voz do Android. Veja os [créditos dos perfis](app/src/main/assets/v3/expressive_lite/THIRD_PARTY_NOTICES.md).
+Também há suporte para `[angry]`, `[fearful]`, `[narration]` e `[neutral]`. Os perfis usam o motor V3 e funcionam na reprodução, na exportação e no serviço de voz do Android. O manifesto do pacote indica uso pessoal e não comercial. Veja os [créditos dos perfis](app/src/main/assets/v3/expressive_lite/THIRD_PARTY_NOTICES.md).
 
 ## Projeto original
 
 Os links de distribuição a seguir são do Supertonic original.
+
 ### Download Options
 
 * **Stable Release:** Available now on [F-Droid](https://f-droid.org/packages/com.brahmadeo.supertonic.tts/)
