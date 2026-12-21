@@ -1,9 +1,22 @@
-## Get Supertonic for Android
+# Aborgue TTS
 
-Supertonic is a Text-to-Speech (TTS) engine available across multiple platforms. This repository is for the Systemwide TTS implementation on Android specifically, supporting most/all `ARM` ABIs on Play Store and GitHub releases APKs. On F-Droid release currently only `arm64-v8a` is implemented. 
+Motor de síntese de voz offline para Android, derivado do [Supertonic para Android](https://github.com/DevGitPit/supertonic-android). O app salva a escolha do modelo por idioma e pode ser usado como mecanismo de leitura do sistema.
 
-Please note that functionality and bug fixes may vary slightly between the F-Droid and Play Store builds as there can be version difference as they get submitted and approved following different timetables.
+## Expressive Lite v2
 
+Selecione o modelo V3 e aguarde o download. Os seis perfis de voz acompanham o app e aparecem na lista de vozes do V3. Para narração em português brasileiro, escolha **Expressive Lite · PT-BR**.
+
+Para variar a interpretação, experimente uma frase por vez com a voz F1.
+
+- `[happy] Até que enfim você chegou!`
+- `[sad:0.7] A casa ficou em silêncio.`
+- `[emphasis] A próxima parada é Manaus.`
+
+Também há suporte para `[angry]`, `[fearful]`, `[narration]` e `[neutral]`. Os perfis usam o motor V3 e funcionam na reprodução, na exportação e no serviço de voz do Android. Veja os [créditos dos perfis](app/src/main/assets/v3/expressive_lite/THIRD_PARTY_NOTICES.md).
+
+## Projeto original
+
+Os links de distribuição a seguir são do Supertonic original.
 ### Download Options
 
 * **Stable Release:** Available now on [F-Droid](https://f-droid.org/packages/com.brahmadeo.supertonic.tts/)
