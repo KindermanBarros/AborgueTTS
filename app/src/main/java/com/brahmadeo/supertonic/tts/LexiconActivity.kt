@@ -17,8 +17,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
-import com.brahmadeo.supertonic.tts.service.IPlaybackService
-import com.brahmadeo.supertonic.tts.service.PlaybackService
 import com.brahmadeo.supertonic.tts.ui.LexiconEditDialog
 import com.brahmadeo.supertonic.tts.ui.LexiconScreen
 import com.brahmadeo.supertonic.tts.ui.theme.SupertonicTheme
@@ -35,21 +33,7 @@ import java.io.InputStreamReader
 class LexiconActivity : ComponentActivity() {
 
     private val rulesState = mutableStateOf<List<LexiconItem>>(emptyList())
-    private var playbackService: IPlaybackService? = null
-    private var isBound = false
-
-    private val connection = object : ServiceConnection {
-        override fun onServiceConnected(className: ComponentName, service: IBinder) {
-            playbackService = IPlaybackService.Stub.asInterface(service)
-            isBound = true
-        }
-
-        override fun onServiceDisconnected(arg0: ComponentName) {
-            isBound = false
-            playbackService = null
-        }
-    }
-
+    private val preview = Preview()
     private val importLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         uri?.let { performImport(it) }
     }
@@ -61,8 +45,7 @@ class LexiconActivity : ComponentActivity() {
         // Load initial rules
         refreshRules()
 
-        val intent = Intent(this, PlaybackService::class.java)
-        bindService(intent, connection, BIND_AUTO_CREATE)
+
 
         setContent {
             SupertonicTheme {
@@ -260,51 +243,12 @@ class LexiconActivity : ComponentActivity() {
     }
 
     private fun testPronunciation(text: String) {
-        if (!isBound || playbackService == null) {
-            Toast.makeText(this, getString(R.string.engine_error), Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        val prefs = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
-        val selectedLang = prefs.getString("selected_lang", "en") ?: "en"
-        val version = if (selectedLang == "en") "v1" else "v2"
-
-        // Check if assets are ready
-        val isReady = if (version == "v1") AssetManager.isV1Ready(this) else AssetManager.isV2Ready(this)
-        if (!isReady) {
-            Toast.makeText(this, "Assets not ready. Please download them on the main screen.", Toast.LENGTH_LONG).show()
-            return
-        }
-
-        val voiceFile = prefs.getString("selected_voice", "F3.json") ?: "F3.json"
-        
-        // Ensure we point to the correct versioned directory
-        val stylePath = File(filesDir, "$version/voice_styles/$voiceFile").absolutePath
-
-        // Use higher steps (10) for test to ensure short words are audible and clear
-        val testSteps = 10
-
-        val cleanText = text.trim()
-        if (cleanText.isEmpty()) return
-        
-        // Pad the word to increase reliability for the model
-        val testMsg = getString(R.string.testing_pronunciation_fmt, cleanText)
-        val finalText = "$testMsg."
-
-        Toast.makeText(this, testMsg, Toast.LENGTH_SHORT).show()
-
-        try {
-            playbackService?.synthesizeAndPlay(finalText, selectedLang, stylePath, 1.0f, testSteps, 0)
-        } catch (e: RemoteException) {
-            e.printStackTrace()
-        }
+        val lang = settings.getString("selected_lang", "en") ?: "en"
+        preview.play(this, active(lang), lang, text) { Toast.makeText(this, it, Toast.LENGTH_SHORT).show() }
     }
 
     override fun onDestroy() {
+        preview.stop()
         super.onDestroy()
-        if (isBound) {
-            unbindService(connection)
-            isBound = false
-        }
     }
 }

@@ -78,9 +78,9 @@ object AssetManager {
     }
 
     private const val TAG = "AssetManager"
-    private const val BASE_URL_V1 = "https://huggingface.co/Supertone/supertonic/resolve/main"
-    private const val BASE_URL_V2 = "https://huggingface.co/Supertone/supertonic-2/resolve/main"
-    private const val BASE_URL_V3 = "https://huggingface.co/Supertone/supertonic-3/resolve/main"
+    private const val BASE_URL_V1 = "https://huggingface.co/supertone-oss-archive/supertonic/resolve/main"
+    private const val BASE_URL_V2 = "https://huggingface.co/supertone-oss-archive/supertonic-2/resolve/main"
+    private const val BASE_URL_V3 = "https://huggingface.co/supertone-oss-archive/supertonic-3/resolve/main"
     private const val CONNECT_TIMEOUT_MS = 15_000
     private const val READ_TIMEOUT_MS = 60_000
     private const val MAX_RETRIES = 3

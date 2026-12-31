@@ -124,14 +124,6 @@ ext.abiCodes = ['armeabi-v7a': 1, 'arm64-v8a': 2, 'x86': 3, 'x86_64': 4]
 android {
     namespace = 'com.brahmadeo.supertonic.tts'
     compileSdk = 37
-    if (project.hasProperty('orpheusExperimental')) {
-        externalNativeBuild {
-            cmake {
-                path file('src/main/cpp/orpheus/CMakeLists.txt')
-                version '3.22.1'
-            }
-        }
-    }
     ndkVersion = "29.0.14206865"
 
     defaultConfig {
@@ -159,32 +151,31 @@ android {
         }
     }
 
-    // CI uses the same persistent signing identity as release APKs.
-    // Never silently generate a new debug key for a distributable CI build.
+    // Developer and CI builds share a certificate without storing secrets in the checkout.
     def ciSigning = providers.gradleProperty("stableCiSigning").map { it.toBoolean() }.orElse(false).get()
-    if (ciSigning) {
-        def signingEnv = ["ABORGUE_KEYSTORE", "ABORGUE_STORE_PASSWORD", "ABORGUE_KEY_ALIAS", "ABORGUE_KEY_PASSWORD"]
-        signingEnv.each { name ->
-            if (!System.getenv(name)) throw new GradleException("Missing stable signing setting: " + name)
-        }
-        if (!file(System.getenv("ABORGUE_KEYSTORE")).isFile()) {
-            throw new GradleException("Stable CI keystore file is missing")
-        }
+    def localDir = new File(System.getProperty("user.home"), ".android/aborgue")
+    def localSigning = !System.getenv("CI") && localDir.isDirectory()
+    def stableSigning = ciSigning || localSigning
+    if (stableSigning) {
+        def store = ciSigning ? file(providers.environmentVariable("ABORGUE_KEYSTORE").get()) : new File(localDir, "aborgue.p12")
+        def password = ciSigning ? providers.environmentVariable("ABORGUE_STORE_PASSWORD").get() : new File(localDir, "password").text.trim()
+        if (!store.isFile() || !password) throw new GradleException("Missing Aborgue signing credentials")
         signingConfigs {
             stableCi {
-                storeFile file(System.getenv("ABORGUE_KEYSTORE"))
-                storePassword System.getenv("ABORGUE_STORE_PASSWORD")
-                keyAlias System.getenv("ABORGUE_KEY_ALIAS")
-                keyPassword System.getenv("ABORGUE_KEY_PASSWORD")
+                storeFile store
+                storePassword password
+                keyAlias "aborgue"
+                keyPassword password
             }
         }
     }
 
     buildTypes {
         debug {
-            if (ciSigning) signingConfig signingConfigs.stableCi
+            if (stableSigning) signingConfig signingConfigs.stableCi
         }
         release {
+            if (localSigning) signingConfig signingConfigs.stableCi
             minifyEnabled = true
             shrinkResources = true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
@@ -238,9 +229,8 @@ kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
         freeCompilerArgs.addAll(
-            "-opt-in=androidx.compose.material3.ExperimentalMaterial3Api",
-            "-opt-in=org.readium.r2.shared.InternalReadiumApi",
-            "-opt-in=org.readium.r2.shared.ExperimentalReadiumApi"
+            "-opt-in=androidx.compose.material3.ExperimentalMaterial3Api"
+
         )
     }
 }
@@ -254,7 +244,6 @@ dependencies {
 
     // UI structure and Audio Session handling
     implementation 'androidx.constraintlayout:constraintlayout:2.2.2'
-    implementation 'androidx.media:media:1.8.0'
 
     // Compose Stack
     def composeBom = platform('androidx.compose:compose-bom:2026.09.00')
@@ -269,15 +258,8 @@ dependencies {
     implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.31.0'
     onnxRuntime 'com.microsoft.onnxruntime:onnxruntime-android:1.31.0'
 
-    // Readium Toolkit
-    implementation "org.readium.kotlin-toolkit:readium-shared:$readium_version"
-    implementation "org.readium.kotlin-toolkit:readium-streamer:$readium_version"
-    implementation ("org.readium.kotlin-toolkit:readium-adapter-pdfium:$readium_version") {
-        exclude group: 'androidx.media3', module: 'media3-common-ktx'
-    }
-
-    implementation 'com.tom-roush:pdfbox-android:2.0.27.0'
-    implementation 'org.jsoup:jsoup:1.23.2'
+    implementation 'net.java.dev.jna:jna:5.17.0@aar'
+    implementation fileTree(dir: 'libs', include: ['neutts.aar'])
 
     // Tooling and Tests
     debugImplementation 'androidx.compose.ui:ui-tooling'

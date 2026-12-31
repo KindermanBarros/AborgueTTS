@@ -1,7 +1,6 @@
 package com.brahmadeo.supertonic.tts.utils
 
 import com.brahmadeo.supertonic.tts.SupertonicTTS
-import com.brahmadeo.supertonic.tts.viewmodel.MainViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -93,7 +92,7 @@ class PlaybackSpeedTest {
     @Test
     fun testDefaultSpeedResetAndPresets() {
         // Assert against production default speed and presets list
-        val defaultSpeed = MainViewModel.DEFAULT_SPEED
+        val defaultSpeed = PlaybackSpeedUtils.DEFAULT_PLAYBACK_SPEED
         val presets = PlaybackSpeedUtils.SPEED_PRESETS
 
         assertTrue(presets.contains(defaultSpeed))

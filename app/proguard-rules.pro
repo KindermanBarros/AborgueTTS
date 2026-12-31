@@ -6,15 +6,13 @@
 # Keep our native bridge
 -keep class com.brahmadeo.supertonic.tts.SupertonicTTS { *; }
 
-# Keep AIDL interfaces and their stubs
--keep interface com.brahmadeo.supertonic.tts.service.IPlaybackService { *; }
--keep interface com.brahmadeo.supertonic.tts.service.IPlaybackListener { *; }
--keep class com.brahmadeo.supertonic.tts.service.IPlaybackService$Stub { *; }
--keep class com.brahmadeo.supertonic.tts.service.IPlaybackListener$Stub { *; }
-
 # Keep models/data classes that might be used for serialization/reflection
 # If you have any data classes used with Gson/JSON, add them here.
 -keep class com.brahmadeo.supertonic.tts.utils.LexiconManager$** { *; }
 
-# Fix: Missing classes detected while running R8 (Missing JP2Decoder from Readium/PDFium)
--dontwarn com.gemalto.jp2.JP2Decoder
+-keep class com.sun.jna.** { *; }
+-keep class * extends com.sun.jna.Structure { *; }
+-keep class * implements com.sun.jna.Library { *; }
+-keep class * implements com.sun.jna.Callback { *; }
+-keep class org.pockettts.android.engine.** { *; }
+-keep class * implements org.pockettts.android.engine.NativePocketTts$AudioSink { *; }

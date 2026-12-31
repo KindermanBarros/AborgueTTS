@@ -1,1532 +1,396 @@
 package com.brahmadeo.supertonic.tts
 
 import android.Manifest
-import android.content.ComponentName
-import android.content.Context
 import android.content.Intent
-import android.content.ServiceConnection
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
-import android.os.Environment
-import android.os.IBinder
-import android.util.Log
-import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.enableEdgeToEdge
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.viewModels
-import androidx.compose.runtime.remember
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.core.content.ContextCompat
-import androidx.core.content.IntentCompat
-import com.brahmadeo.supertonic.tts.service.IPlaybackListener
-import com.brahmadeo.supertonic.tts.service.IPlaybackService
-import com.brahmadeo.supertonic.tts.service.PlaybackService
-import com.brahmadeo.supertonic.tts.ui.DownloadScreen
-import com.brahmadeo.supertonic.tts.ui.MainScreen
-import com.brahmadeo.supertonic.tts.ui.theme.SupertonicTheme
-import com.brahmadeo.supertonic.tts.utils.AssetManager
-import com.brahmadeo.supertonic.tts.utils.EbookManager
-import com.brahmadeo.supertonic.tts.utils.EbookParser
-import com.brahmadeo.supertonic.tts.utils.HistoryManager
-import com.brahmadeo.supertonic.tts.utils.LexiconManager
-import com.brahmadeo.supertonic.tts.utils.QueueManager
-import com.brahmadeo.supertonic.tts.viewmodel.MainViewModel
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
-import androidx.core.content.edit
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.text.withLink
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.Alignment
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Button
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.Modifier
-import androidx.compose.foundation.verticalScroll
+import androidx.activity.result.contract.ActivityResultContracts.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
+import com.brahmadeo.supertonic.tts.ui.theme.SupertonicTheme
+import com.brahmadeo.supertonic.tts.utils.*
+import kotlinx.coroutines.*
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
-
-    private val viewModel: MainViewModel by viewModels()
-    private lateinit var ebookParser: EbookParser
-
-    // Data
-    private val languages = mapOf(
-        R.string.lang_english to "en",
-        R.string.lang_french to "fr",
-        R.string.lang_portuguese to "pt",
-        R.string.lang_spanish to "es",
-        R.string.lang_korean to "ko",
-        R.string.lang_japanese to "ja",
-        R.string.lang_arabic to "ar",
-        R.string.lang_bulgarian to "bg",
-        R.string.lang_czech to "cs",
-        R.string.lang_danish to "da",
-        R.string.lang_german to "de",
-        R.string.lang_greek to "el",
-        R.string.lang_estonian to "et",
-        R.string.lang_finnish to "fi",
-        R.string.lang_hindi to "hi",
-        R.string.lang_croatian to "hr",
-        R.string.lang_hungarian to "hu",
-        R.string.lang_indonesian to "id",
-        R.string.lang_italian to "it",
-        R.string.lang_lithuanian to "lt",
-        R.string.lang_latvian to "lv",
-        R.string.lang_dutch to "nl",
-        R.string.lang_polish to "pl",
-        R.string.lang_romanian to "ro",
-        R.string.lang_russian to "ru",
-        R.string.lang_slovak to "sk",
-        R.string.lang_slovenian to "sl",
-        R.string.lang_swedish to "sv",
-        R.string.lang_turkish to "tr",
-        R.string.lang_ukrainian to "uk",
-        R.string.lang_vietnamese to "vi"
-    )
-
-    private val narrationProfile = androidx.compose.runtime.mutableStateOf("natural")
-    private val punctuationPauses = androidx.compose.runtime.mutableStateOf(com.brahmadeo.supertonic.tts.utils.PunctuationSettings.defaults)
-
-    private var currentModelVersion = "v1" // "v1", "v2", or "v3"
-
-    // Service
-    private var playbackService: IPlaybackService? = null
-    private var isBound = false
-
-    private val playbackListener = object : IPlaybackListener.Stub() {
-        override fun onStateChanged(isPlaying: Boolean, hasContent: Boolean, isSynthesizing: Boolean) {
-            runOnUiThread {
-                viewModel.miniPlayerIsPlaying.value = isPlaying
-                viewModel.isSynthesizing.value = isSynthesizing
-                if (hasContent || isSynthesizing) {
-                    viewModel.showMiniPlayer.value = true
-                    val lastText = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE).getString("last_text", "")
-                    if (!lastText.isNullOrEmpty()) {
-                        viewModel.miniPlayerTitle.value = lastText
-                    }
-                } else {
-                    viewModel.showMiniPlayer.value = false
-                }
-            }
-        }
-        override fun onProgress(current: Int, total: Int) { }
-        override fun onPlaybackStopped() {
-            runOnUiThread {
-                viewModel.showMiniPlayer.value = false
-                viewModel.miniPlayerIsPlaying.value = false
-            }
-        }
-        override fun onExportComplete(success: Boolean, path: String) { }
-        override fun onChapterChanged(newText: String, chapterHref: String?, pageIndex: Int) {
-            runOnUiThread {
-                if (newText.isNotEmpty()) {
-                    viewModel.miniPlayerTitle.value = newText
-                }
-            }
-        }
-        override fun onTransitioningChanged(isTransitioning: Boolean) { }
-        override fun onSleepTimerUpdated(secondsRemaining: Int) { }
-        override fun onSpeedChanged(speed: Float) {
-            runOnUiThread {
-                viewModel.currentSpeed.floatValue = speed
-            }
-        }
-    }
-
-    private val connection = object : ServiceConnection {
-        override fun onServiceConnected(className: ComponentName, service: IBinder) {
-            playbackService = IPlaybackService.Stub.asInterface(service)
-            isBound = true
-            try {
-                playbackService?.setListener(playbackListener)
-                checkResumeState()
-            } catch (e: Exception) { e.printStackTrace() }
-        }
-
-        override fun onServiceDisconnected(arg0: ComponentName) {
-            isBound = false
-            playbackService = null
-        }
-    }
-
-    private val requestPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { }
-
-    private val ebookLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        uri?.let {
-            val localPath = EbookManager.importBook(this, it)
-            if (localPath != null) {
-                val intent = Intent(this, EbookOutlineActivity::class.java).apply {
-                    putExtra(EbookOutlineActivity.EXTRA_URI, localPath)
-                }
-                ebookOutlineLauncher.launch(intent)
-            } else {
-                Toast.makeText(this, "Failed to import book", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    private val ebookOutlineLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        Log.d("MainActivity", "ebookOutlineLauncher result: ${result.resultCode}")
-        if (result.resultCode == RESULT_OK) {
-            val text = result.data?.getStringExtra(EbookOutlineActivity.EXTRA_TEXT)
-            Log.d("MainActivity", "Received text length: ${text?.length ?: 0}")
-            if (!text.isNullOrEmpty()) {
-                // Reset state before loading new ebook text
-                viewModel.inputText.value = ""
-                val stopIntent = Intent(this, PlaybackService::class.java).apply { action = "STOP_PLAYBACK" }
-                startService(stopIntent)
-                
-                viewModel.inputText.value = prepareTextForTts(text, viewModel.currentLang.value)
-                Toast.makeText(this, "Chapter loaded", Toast.LENGTH_SHORT).show()
-            } else {
-                Log.e("MainActivity", "Received empty or null text from ebook activity")
-            }
-        }
-    }
-
-    private fun prepareTextForTts(text: String?, lang: String): String {
-        if (text.isNullOrEmpty()) return ""
-        val trimmed = text.trim()
-        
-        // Append " ." to prevent diffusion model from cutting off abruptly at the end
-        // RESTRICTED for Korean
-        if (lang.lowercase().startsWith("ko")) {
-            return trimmed
-        }
-        
-        return if (trimmed.endsWith(" .")) trimmed else "$trimmed ."
-    }
-
-    private val historyLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == RESULT_OK) {
-            val selectedText = result.data?.getStringExtra("selected_text")
-            if (!selectedText.isNullOrEmpty()) {
-                viewModel.inputText.value = selectedText
-            }
-        }
-    }
-
-    private val voiceStylePickerLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        uri?.let { importVoiceStyle(it) }
+    private val preview = Preview()
+    private var recording = AtomicBoolean()
+    override fun onStop() {
+        recording.set(true)
+        preview.stop()
+        super.onStop()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        PDFBoxResourceLoader.init(this)
+        setContent { SupertonicTheme { Studio() } }
+    }
 
-        loadPreferences()
-        checkNotificationPermission()
-        migrateSavedAudioFiles()
-
-        val bindIntent = Intent(this, PlaybackService::class.java)
-        bindService(bindIntent, connection, BIND_AUTO_CREATE)
-
-        ebookParser = EbookParser(this)
-        LexiconManager.load(this)
-        QueueManager.initialize(this)
-
-        // Initial setup based on saved language
-        val savedLang = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE).getString("selected_lang", MainViewModel.DEFAULT_LANG) ?: MainViewModel.DEFAULT_LANG
-        currentModelVersion = resolveModelVersion(savedLang)
-
-        // On FIRST LAUNCH, we check/download the required version.
-        // If English (default), we ensure V1 is ready.
-        // If they managed to switch language before assets were ready (unlikely), we check that version.
-        if (currentModelVersion == "v1") {
-            if (!AssetManager.isV1Ready(this)) {
-                startDownload("v1")
-            } else {
-                initializeEngine("v1")
-            }
-        } else if (currentModelVersion == "v2") {
-            if (!AssetManager.isV2Ready(this)) {
-                startDownload("v2")
-            } else {
-                initializeEngine("v2")
-            }
-        } else {
-            if (!AssetManager.isV3Ready(this)) {
-                startDownload("v3")
-            } else {
-                initializeEngine("v3")
+    @Composable private fun Studio() {
+        var lang by rememberSaveable { mutableStateOf(language(settings.getString("selected_lang","en")) ?: "en") }
+        var engine by rememberSaveable { mutableStateOf(active(lang)) }
+        var tab by rememberSaveable { mutableIntStateOf(0) }
+        var status by remember { mutableStateOf("") }
+        var busy by remember { mutableStateOf(false) }
+        var recordingNow by remember { mutableStateOf(false) }
+        var confirm by remember { mutableStateOf("") }
+        var revision by remember { mutableIntStateOf(0) }
+        val key = "$engine.$lang"
+        val ready = remember(key,revision) { engine.ready(this,lang) }
+        val voices = remember(key,revision) { if(ready) engine.voices(this,lang) else emptyList() }
+        val selected = remember(key,revision) { if(voices.isEmpty()) "" else voice(engine,lang) }
+        val current = remember(lang,revision) { active(lang) }
+        val isActive = current==engine && ready
+        var sample by rememberSaveable(lang) { mutableStateOf(if(lang=="pt")
+            "Ela respirou fundo… “Você ouviu isso?” A chuva parou, e a cidade ficou em silêncio."
+            else "She took a breath… “Did you hear that?” The rain stopped, and the city fell silent.") }
+        var clip by remember(key) { mutableStateOf<FloatArray?>(null) }
+        var consent by remember(key) { mutableStateOf(false) }
+        var name by remember(key) { mutableStateOf("") }
+        var transcript by remember(key) { mutableStateOf("") }
+        var cloning by remember(key) { mutableStateOf(false) }
+        fun resetClip() {
+            clip?.fill(0f)
+            clip=null
+            name=""
+            transcript=""
+            consent=false
+            cloning=false
+        }
+        fun runTask(message: String, work: suspend () -> String) {
+            if(busy) return
+            preview.stop()
+            busy=true
+            status=message
+            lifecycleScope.launch {
+                try { status=work() }
+                catch(x: CancellationException) { throw x }
+                catch(x: Throwable) { status=x.message ?: "Operation failed. Check the model files." }
+                finally { busy=false; recordingNow=false; revision++ }
             }
         }
-
-        handleIntent(intent)
-
-        setContent {
-            SupertonicTheme(voiceFile = viewModel.selectedVoiceFile.value) {
-                if (viewModel.isDownloading.value) {
-                    DownloadScreen(
-                        status = viewModel.downloadStatus.value,
-                        progress = viewModel.downloadProgress.floatValue,
-                        version = viewModel.downloadingVersion.value,
-                        downloadedBytes = viewModel.downloadedBytes.longValue,
-                        totalBytes = viewModel.totalBytes.longValue,
-                        error = viewModel.downloadError.value,
-                        onRetry = { startDownload(viewModel.downloadingVersion.value) }
-                    )
-                } else {
-                    if (viewModel.showQueueDialog.value) {
-                        androidx.compose.material3.AlertDialog(
-                            onDismissRequest = { viewModel.showQueueDialog.value = false },
-                            title = { Text(getString(R.string.playback_active_title)) },
-                            text = { Text(getString(R.string.playback_active_message)) },
-                            confirmButton = {
-                                TextButton(onClick = {
-                                    addToQueue(viewModel.queueDialogText)
-                                    viewModel.showQueueDialog.value = false
-                                }) { Text(getString(R.string.add_to_queue)) }
-                            },
-                            dismissButton = {
-                                TextButton(onClick = {
-                                    playNow(viewModel.queueDialogText)
-                                    viewModel.showQueueDialog.value = false
-                                }) { Text(getString(R.string.play_now)) }
+        val tokens = remember { HuggingFaceToken(applicationContext) }
+        var savedToken by remember { mutableStateOf(tokens.exists()) }
+        var editToken by remember { mutableStateOf(false) }
+        if (editToken) {
+            var input by remember { mutableStateOf("") }
+            AlertDialog(onDismissRequest={ editToken=false },
+                title={ Text("Hugging Face token") },
+                text={
+                    Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                        Text("Aborgue encrypts your read token on this device and reuses it for restricted models.")
+                        OutlinedTextField(input, { input=it.trim() }, singleLine=true,
+                            label={ Text(if(savedToken) "New read token" else "Read token") },
+                            visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                            keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(
+                                keyboardType=androidx.compose.ui.text.input.KeyboardType.Password))
+                        if(savedToken) TextButton({
+                            editToken=false
+                            runTask("Removing token…") {
+                                withContext(Dispatchers.IO) { tokens.remove() }
+                                savedToken=false
+                                "Token removed from this device"
                             }
-                        )
+                        }) { Text("Remove saved token") }
                     }
-
-                    if (viewModel.showV2ConfirmDialog.value) {
-                        androidx.compose.material3.AlertDialog(
-                             onDismissRequest = { 
-                                 viewModel.pendingEngineCode = ""
-                                 viewModel.showV2ConfirmDialog.value = false
-                             },
-                            title = { Text(getString(R.string.v2_download_title)) },
-                            text = { Text(getString(R.string.v2_download_message)) },
-                            confirmButton = {
-                                TextButton(onClick = {
-                                    val lang = viewModel.pendingLangCode
-                                    val engine = viewModel.pendingEngineCode.ifEmpty { viewModel.preferredModelEngine.value }
-                                    viewModel.pendingEngineCode = ""
-                                    viewModel.showV2ConfirmDialog.value = false
-                                    applyPreferredModelEngine(engine, "v2", lang)
-                                }) { Text(getString(R.string.v2_download_button)) }
-                            },
-                            dismissButton = {
-                                 TextButton(onClick = {
-                                     viewModel.pendingEngineCode = ""
-                                     viewModel.showV2ConfirmDialog.value = false
-                                 }) { Text(getString(R.string.cancel)) }
-                            }
-                        )
+                },
+                confirmButton={ Button({
+                    val value=input
+                    editToken=false
+                    runTask("Saving token…") {
+                        withContext(Dispatchers.IO) { tokens.save(value) }
+                        savedToken=true
+                        "Token saved on this device"
                     }
-
-                    if (viewModel.showV1DeleteDialog.value) {
-                        androidx.compose.material3.AlertDialog(
-                            onDismissRequest = { viewModel.showV1DeleteDialog.value = false },
-                            title = { Text(getString(R.string.v1_delete_title)) },
-                            text = { Text(getString(R.string.v1_delete_message)) },
-                            confirmButton = {
-                                TextButton(
-                                    onClick = {
-                                        AssetManager.deleteVersion(this@MainActivity, "v1")
-                                        AssetManager.clearModelPreferences(getSharedPreferences("SupertonicPrefs", MODE_PRIVATE), "v1")
-                                        viewModel.showV1DeleteDialog.value = false
-                                        if (viewModel.preferredModelEngine.value == "v1") {
-                                            viewModel.preferredModelEngine.value = "default"
-                                            saveStringPref("preferred_model_engine", "default")
-                                        }
-                                        Toast.makeText(this@MainActivity, getString(R.string.v1_deleted_msg), Toast.LENGTH_SHORT).show()
-                                    },
-                                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                                ) { Text(getString(R.string.delete)) }
-                            },
-                            dismissButton = {
-                                TextButton(onClick = { viewModel.showV1DeleteDialog.value = false }) { Text(getString(R.string.cancel)) }
-                            }
-                        )
-                    }
-
-                    if (viewModel.showV2DeleteDialog.value) {
-                        androidx.compose.material3.AlertDialog(
-                            onDismissRequest = { viewModel.showV2DeleteDialog.value = false },
-                            title = { Text(getString(R.string.v2_delete_title)) },
-                            text = { Text(getString(R.string.v2_delete_message)) },
-                            confirmButton = {
-                                TextButton(
-                                    onClick = {
-                                        val resolved = resolveModelVersion(viewModel.currentLang.value)
-                                        val canRetainV3 = resolved == "v3" && AssetManager.isV3Ready(this@MainActivity)
-                                        if (!canRetainV3 && !AssetManager.isV1Ready(this@MainActivity)) {
-                                            viewModel.showV2DeleteDialog.value = false
-                                            Toast.makeText(this@MainActivity, "Cannot delete: Model v1 is not ready", Toast.LENGTH_SHORT).show()
-                                            return@TextButton
-                                        }
-                                        AssetManager.deleteVersion(this@MainActivity, "v2")
-                                        AssetManager.clearModelPreferences(getSharedPreferences("SupertonicPrefs", MODE_PRIVATE), "v2")
-                                        viewModel.showV2DeleteDialog.value = false
-                                        if (viewModel.preferredModelEngine.value == "v2") {
-                                            viewModel.preferredModelEngine.value = "default"
-                                            saveStringPref("preferred_model_engine", "default")
-                                        }
-                                        if (canRetainV3) {
-                                            switchModel("v3")
-                                        } else if (AssetManager.isV1Ready(this@MainActivity)) {
-                                            // Ensure we are on English/V1
-                                            viewModel.currentLang.value = "en"
-                                            saveStringPref("selected_lang", "en")
-                                            switchModel("v1")
-                                        }
-                                        val resetIntent = Intent(this@MainActivity, PlaybackService::class.java).apply { action = "RESET_ENGINE" }
-                                        startService(resetIntent)
-                                        Toast.makeText(this@MainActivity, getString(R.string.v2_deleted_msg), Toast.LENGTH_SHORT).show()
-                                    },
-                                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                                ) { Text(getString(R.string.delete)) }
-                            },
-                            dismissButton = {
-                                TextButton(onClick = { viewModel.showV2DeleteDialog.value = false }) { Text(getString(R.string.cancel)) }
-                            }
-                        )
-                    }
-
-                    if (viewModel.showV3ConfirmDialog.value) {
-                        androidx.compose.material3.AlertDialog(
-                             onDismissRequest = { 
-                                 viewModel.pendingEngineCode = ""
-                                 viewModel.showV3ConfirmDialog.value = false
-                             },
-                            title = { Text(getString(R.string.v3_download_title)) },
-                            text = { Text(getString(R.string.v3_download_message)) },
-                            confirmButton = {
-                                TextButton(onClick = {
-                                    val lang = viewModel.pendingLangCode
-                                    val engine = viewModel.pendingEngineCode.ifEmpty { viewModel.preferredModelEngine.value }
-                                    viewModel.pendingEngineCode = ""
-                                    viewModel.showV3ConfirmDialog.value = false
-                                    applyPreferredModelEngine(engine, "v3", lang)
-                                }) { Text(getString(R.string.v3_download_button)) }
-                            },
-                            dismissButton = {
-                                 TextButton(onClick = {
-                                     viewModel.pendingEngineCode = ""
-                                     viewModel.showV3ConfirmDialog.value = false
-                                 }) { Text(getString(R.string.cancel)) }
-                            }
-                        )
-                    }
-
-                    if (viewModel.showV3DeleteDialog.value) {
-                        androidx.compose.material3.AlertDialog(
-                            onDismissRequest = { viewModel.showV3DeleteDialog.value = false },
-                            title = { Text(getString(R.string.v3_delete_title)) },
-                            text = { Text(getString(R.string.v3_delete_message)) },
-                            confirmButton = {
-                                TextButton(
-                                    onClick = {
-                                        val resolved = resolveModelVersion(viewModel.currentLang.value)
-                                        val canRetainV2 = resolved == "v2" && AssetManager.isV2Ready(this@MainActivity)
-                                        if (!canRetainV2 && !AssetManager.isV1Ready(this@MainActivity)) {
-                                            viewModel.showV3DeleteDialog.value = false
-                                            Toast.makeText(this@MainActivity, "Cannot delete: Model v1 is not ready", Toast.LENGTH_SHORT).show()
-                                            return@TextButton
-                                        }
-                                        AssetManager.deleteVersion(this@MainActivity, "v3")
-                                        AssetManager.clearModelPreferences(getSharedPreferences("SupertonicPrefs", MODE_PRIVATE), "v3")
-                                        viewModel.showV3DeleteDialog.value = false
-                                        if (viewModel.preferredModelEngine.value == "v3") {
-                                            viewModel.preferredModelEngine.value = "default"
-                                            saveStringPref("preferred_model_engine", "default")
-                                        }
-                                        if (canRetainV2) {
-                                            switchModel("v2")
-                                        } else if (AssetManager.isV1Ready(this@MainActivity)) {
-                                            // Ensure we are on English/V1
-                                            viewModel.currentLang.value = "en"
-                                            saveStringPref("selected_lang", "en")
-                                            switchModel("v1")
-                                        }
-                                        val resetIntent = Intent(this@MainActivity, PlaybackService::class.java).apply { action = "RESET_ENGINE" }
-                                        startService(resetIntent)
-                                        Toast.makeText(this@MainActivity, getString(R.string.v3_deleted_msg), Toast.LENGTH_SHORT).show()
-                                    },
-                                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                                ) { Text(getString(R.string.delete)) }
-                            },
-                            dismissButton = {
-                                TextButton(onClick = { viewModel.showV3DeleteDialog.value = false }) { Text(getString(R.string.cancel)) }
-                            }
-                        )
-                    }
-
-                    if (viewModel.showDeleteVoiceConfirmDialog.value) {
-                        val voiceFile = viewModel.pendingDeleteVoiceFile.value ?: viewModel.selectedVoiceFile.value
-                        val voiceName = voiceFile.removeSuffix(".json")
-                        androidx.compose.material3.AlertDialog(
-                            onDismissRequest = {
-                                viewModel.pendingDeleteVoiceFile.value = null
-                                viewModel.showDeleteVoiceConfirmDialog.value = false
-                            },
-                            title = { Text(getString(R.string.delete_voice_title)) },
-                            text = { Text(getString(R.string.delete_voice_message, voiceName)) },
-                            confirmButton = {
-                                TextButton(
-                                    onClick = {
-                                        viewModel.showDeleteVoiceConfirmDialog.value = false
-                                        deleteVoiceStyle()
-                                    },
-                                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                                ) { Text(getString(R.string.delete)) }
-                            },
-                            dismissButton = {
-                                TextButton(onClick = {
-                                    viewModel.pendingDeleteVoiceFile.value = null
-                                    viewModel.showDeleteVoiceConfirmDialog.value = false
-                                }) { Text(getString(R.string.cancel)) }
-                            }
-                        )
-                    }
-
-                    if (viewModel.showCustomVoicesDialog.value) {
-                        val defaultVoiceFiles = remember {
-                            listOf(
-                                "M1.json", "M2.json", "M3.json", "M4.json", "M5.json",
-                                "F1.json", "F2.json", "F3.json", "F4.json", "F5.json"
-                            )
+                },enabled=input.isNotBlank()) { Text("Save") } },
+                dismissButton={ TextButton({ editToken=false }) { Text("Cancel") } })
+        }
+        val pack = rememberLauncherForActivityResult(OpenMultipleDocuments()) { files ->
+            if(files.isNotEmpty()) runTask("Checking model files…") {
+                withContext(Dispatchers.IO) { importPack(engine,lang,files) }
+                tab=1
+                "Model installed"
+            }
+        }
+        val audio = rememberLauncherForActivityResult(OpenDocument()) { uri ->
+            if(uri!=null) runTask("Checking audio…") {
+                clip?.fill(0f); clip=null
+                clip=withContext(Dispatchers.IO) { decodeClip(uri) }
+                "Reference ready"
+            }
+        }
+        val mic = rememberLauncherForActivityResult(RequestPermission()) { allowed ->
+            if(!allowed) status="Microphone permission denied. You can import a clip."
+            else runTask("Recording • up to 15 seconds") {
+                clip?.fill(0f); clip=null
+                recording=AtomicBoolean()
+                recordingNow=true
+                clip=withContext(Dispatchers.IO) { recordClip(recording) }
+                "Reference ready"
+            }
+        }
+        fun selectVoice(id: String) {
+            preview.stop()
+            settings.edit().putString("$key.voice",id).apply()
+            revision++
+        }
+        if(confirm.isNotEmpty()) AlertDialog(onDismissRequest={confirm=""},title={Text("Remove $confirm?")},
+            text={Text(if(confirm=="model") "This removes the entire pack and all its saved voices, including other languages in this pack." else "The saved voice will be permanently removed.")},
+            dismissButton={ TextButton({confirm=""}) { Text("Cancel") } },
+            confirmButton={ TextButton({
+                val model=confirm=="model"
+                confirm=""
+                runTask("Removing…") {
+                    withContext(Dispatchers.IO) {
+                        synchronized(Speech) {
+                            Speech.unload()
+                            if(model) {
+                                check(engine.dir(this@MainActivity,lang).deleteRecursively())
+                                if(engine.supertonic) AssetManager.clearModelPreferences(settings,engine.name)
+                            } else removeClone(engine,lang,selected)
                         }
-                        val customVoices = remember(viewModel.voiceFiles.size, viewModel.selectedVoiceFile.value) {
-                            viewModel.voiceFiles.entries.filter { it.value !in defaultVoiceFiles }
-                        }
-                        
-                        androidx.compose.material3.AlertDialog(
-                            onDismissRequest = { viewModel.showCustomVoicesDialog.value = false },
-                            title = { Text(getString(R.string.custom_voices_title)) },
-                            text = {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                                ) {
-                                    Text(
-                                        text = getString(R.string.custom_voices_desc),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-
-                                    val linkStyle = SpanStyle(
-                                        color = MaterialTheme.colorScheme.primary,
-                                        textDecoration = TextDecoration.Underline
-                                    )
-                                    val annotatedString = buildAnnotatedString {
-                                        append("Tip: Voice styles are .json files containing speaker characteristics. You can extract them from your own voice recordings using the external python project: ")
-                                        withLink(LinkAnnotation.Url("https://github.com/saurabhv749/supertonic3-voice-clone", styles = TextLinkStyles(style = linkStyle))) {
-                                            append("supertonic3-voice-clone")
+                    }
+                    if(model) tab=0
+                    resetClip()
+                    "Removed"
+                }
+            }) { Text("Remove") } })
+        Scaffold(bottomBar={
+            NavigationBar {
+                listOf("Setup","Test","Tune").forEachIndexed { i, label ->
+                    NavigationBarItem(selected=tab==i,enabled=!busy && (i==0 || ready),
+                        onClick={preview.stop(); tab=i; status=""; resetClip()},
+                        icon={ Icon(listOf(Icons.Default.Settings,Icons.Default.PlayArrow,Icons.Default.Tune)[i],null) },
+                        label={Text(label)})
+                }
+            }
+        }) { insets ->
+            Column(Modifier.fillMaxSize().padding(insets).padding(horizontal=20.dp)) {
+                Spacer(Modifier.height(16.dp))
+                Text("Aborgue",style=MaterialTheme.typography.headlineMedium)
+                Text(if(current.ready(this@MainActivity,lang)) "Android • ${current.title} · ${lang.uppercase()}" else "Set up an offline voice",
+                    color=MaterialTheme.colorScheme.primary)
+                if(status.isNotBlank()) Text(status,style=MaterialTheme.typography.bodyMedium, maxLines=3)
+                if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if(recordingNow) Button({recording.set(true)}) { Text("Finish recording") }
+                key(tab,key) {
+                    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(vertical=16.dp),
+                        verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                        if(tab==0) {
+                            Choice("Language",lang,languages,!busy,{ Locale.forLanguageTag(it).displayLanguage }) {
+                                preview.stop(); lang=it; engine=active(it); status=""
+                            }
+                            val models=Engine.entries.filter { lang in it.codes && it.installed() }
+                            models.forEach { e ->
+                                val done=remember(e,lang,revision) { e.ready(this@MainActivity,lang) }
+                                Card(onClick={engine=e; status=""}, enabled=!busy,modifier=Modifier.fillMaxWidth(),
+                                    colors=CardDefaults.cardColors(containerColor=if(e==engine) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
+                                    Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(e.title,style=MaterialTheme.typography.titleMedium)
+                                            Text(if(done) "Installed" else if(e.supertonic || e.source(lang)!=null) "Download" else "Import model",
+                                                style=MaterialTheme.typography.bodySmall)
                                         }
-                                        append(" on a computer.")
+                                        if(e==engine) Icon(Icons.Default.Check,null)
                                     }
-
-                                    Text(
-                                        text = annotatedString,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    
-                                    Button(
-                                        onClick = {
-                                            voiceStylePickerLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream", "*/*"))
-                                        },
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Add,
-                                            contentDescription = null
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(getString(R.string.import_voice_style_button))
+                                }
+                            }
+                            if(models.isEmpty()) Text("No compatible engine in this build.")
+                            else if(ready) {
+                                Button({ tab=1 },enabled=!busy) { Text("Test ${engine.title}") }
+                                TextButton({confirm="model"},enabled=!busy) { Text("Remove model") }
+                            } else if(engine.supertonic) {
+                                Button({ runTask("Starting download…") {
+                                    val progress: (String,Float,Long,Long)->Unit = { file,percent,_,_ ->
+                                        runOnUiThread { if(busy) status="$file · ${(percent*100).toInt()}%" }
                                     }
-                                    
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    
-                                    if (customVoices.isEmpty()) {
-                                        Text(
-                                            text = "No custom voices imported yet.",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            modifier = Modifier.padding(vertical = 16.dp)
-                                        )
-                                    } else {
-                                        val scrollState = rememberScrollState()
-                                        Column(
-                                            modifier = Modifier
-                                                .heightIn(max = 240.dp)
-                                                .verticalScroll(scrollState),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            for (entry in customVoices) {
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Text(
-                                                        text = entry.key,
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        modifier = Modifier.weight(1f)
-                                                    )
-                                                    IconButton(
-                                                        onClick = {
-                                                            viewModel.pendingDeleteVoiceFile.value = entry.value
-                                                            viewModel.showDeleteVoiceConfirmDialog.value = true
-                                                        }
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Default.Delete,
-                                                            contentDescription = "Delete Voice",
-                                                            tint = MaterialTheme.colorScheme.error
-                                                        )
-                                                    }
+                                    when(engine) {
+                                        Engine.v1 -> AssetManager.downloadV1(this@MainActivity,progress)
+                                        Engine.v2 -> AssetManager.downloadV2(this@MainActivity,progress)
+                                        else -> AssetManager.downloadV3(this@MainActivity,progress)
+                                    }
+                                    AssetManager.installBundledVoiceStyles(this@MainActivity,engine.name)
+                                    tab=1
+                                    "Model installed"
+                                } },enabled=!busy) { Text("Download ${engine.title}") }
+                            } else {
+                                val source = remember(key) { engine.source(lang) }
+                                if(source?.gated == true) {
+                                    Text("Accept the model terms on Hugging Face. " +
+                                        if(savedToken) "Your saved token will be used." else "Add a read token once for all restricted models.")
+                                    TextButton({ startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(source.page))) },enabled=!busy) {
+                                        Text("Open model terms")
+                                    }
+                                    if(!savedToken) Button({ editToken=true },enabled=!busy) { Text("Add Hugging Face token") }
+                                }
+                                if(source!=null) {
+                                    Button({
+                                        runTask("Starting download…") {
+                                            withContext(Dispatchers.IO) {
+                                                val credential=if(source.gated) tokens.read() else ""
+                                                val job=currentCoroutineContext().job
+                                                importPack(engine,lang,source=source,token=credential) { message ->
+                                                    job.ensureActive()
+                                                    runOnUiThread { if(busy) status=message }
                                                 }
                                             }
+                                            tab=1
+                                            "Model installed"
                                         }
+                                    },enabled=!busy && (!source.gated || savedToken)) {
+                                        Text("Download ${engine.title}")
                                     }
-                                }
-                            },
-                            confirmButton = {
-                                TextButton(onClick = { viewModel.showCustomVoicesDialog.value = false }) {
-                                    Text(getString(R.string.close_button))
-                                }
+                                } else Text("No official download for this language. Import a compatible Pocket ZIP.")
+                                TextButton({pack.launch(arrayOf("*/*"))},enabled=!busy) { Text("Import local files") }
                             }
-                        )
-                    }
-
-                    // Get localized placeholder and languages
-                    val placeholder = remember(viewModel.currentLang.value) {
-                        getLocalizedResource(this@MainActivity, viewModel.currentLang.value, R.string.default_input_text)
-                    }
-                    val localizedLanguages = remember(viewModel.currentLang.value) {
-                        languages.mapKeys { getLocalizedResource(this@MainActivity, viewModel.currentLang.value, it.key) }
-                    }
-
-                    MainScreen(
-                        inputText = viewModel.inputText.value,
-                        onInputTextChange = { 
-                            viewModel.inputText.value = it
-                            saveStringPref("last_text", it)
-                        },
-                        placeholderText = placeholder,
-                        isInitializing = viewModel.isInitializing.value,
-                        isSynthesizing = viewModel.isSynthesizing.value,
-                        onSynthesizeClick = {
-                            val textToPlay = viewModel.inputText.value.ifEmpty { placeholder }
-                            generateAndPlay(textToPlay)
-                        },
-
-                        languages = localizedLanguages,
-                        currentLangCode = viewModel.currentLang.value,
-                        onLangChange = { lang ->
-                            val prefs = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
-                            val targetVersion = AssetManager.preferredEngine(prefs, lang)
-                            if (AssetManager.isVersionReady(this@MainActivity, targetVersion)) {
-                                applyPreferredModelEngine(targetVersion, targetVersion, lang)
-                            } else {
-                                viewModel.pendingLangCode = lang
-                                viewModel.pendingEngineCode = targetVersion
-                                when (targetVersion) {
-                                    "v2" -> viewModel.showV2ConfirmDialog.value = true
-                                    "v3" -> viewModel.showV3ConfirmDialog.value = true
-                                    else -> startDownload("v1") {
-                                        viewModel.pendingEngineCode = ""
-                                        viewModel.pendingLangCode = ""
-                                        applyPreferredModelEngine("v1", "v1", lang)
-                                    }
-                                }
-                            }
-                        },
-
-                        voices = viewModel.voiceFiles,
-                        selectedVoiceFile = viewModel.selectedVoiceFile.value,
-                        onVoiceChange = {
-                            if (viewModel.selectedVoiceFile.value != it) {
-                                viewModel.selectedVoiceFile.value = it
-                                saveStringPref("selected_voice", it)
-                                val resetIntent = Intent(this, PlaybackService::class.java).apply { action = "RESET_ENGINE" }
-                                startService(resetIntent)
-                            }
-                        },
-                        preferredModelEngine = viewModel.preferredModelEngine.value,
-                        onPreferredModelEngineChange = { newEngine ->
-                            onPreferredModelEngineChanged(newEngine)
-                        },
-                        onOrpheusLabClick = if (com.brahmadeo.supertonic.tts.orpheus.OrpheusNative.available) ({
-                            startActivity(Intent(this, com.brahmadeo.supertonic.tts.orpheus.OrpheusLabActivity::class.java))
-                        }) else null,
-                        onCustomVoicesClick = {
-                            viewModel.showCustomVoicesDialog.value = true
-                        },
-
-                        isMixingEnabled = viewModel.isMixingEnabled.value,
-                        onMixingEnabledChange = { 
-                            viewModel.isMixingEnabled.value = it
-                            getSharedPreferences("SupertonicPrefs", MODE_PRIVATE).edit {
-                                putBoolean(
-                                    "is_mixing_enabled",
-                                    it
-                                )
-                            }
-                        },
-                        selectedVoiceFile2 = viewModel.selectedVoiceFile2.value,
-                        onVoice2Change = {
-                            viewModel.selectedVoiceFile2.value = it
-                            saveStringPref("selected_voice_2", it)
-                        },
-                        mixAlpha = viewModel.mixAlpha.floatValue,
-                        onMixAlphaChange = { 
-                            viewModel.mixAlpha.floatValue = it
-                            getSharedPreferences("SupertonicPrefs", MODE_PRIVATE).edit {
-                                putFloat(
-                                    "mix_alpha",
-                                    it
-                                )
-                            }
-                        },
-
-                        speed = viewModel.currentSpeed.floatValue,
-                        onSpeedChange = {
-                            viewModel.currentSpeed.floatValue = it
-                            getSharedPreferences("SupertonicPrefs", MODE_PRIVATE).edit {
-                                putFloat("speed", it)
-                            }
-                        },
-                        steps = viewModel.currentSteps.intValue,
-                        onStepsChange = {
-                            viewModel.currentSteps.intValue = it
-                            getSharedPreferences("SupertonicPrefs", MODE_PRIVATE).edit {
-                                putInt(
-                                    "diffusion_steps",
-                                    it
-                                )
-                            }
-                        },
-
-                        isAdvancedNormalizationEnabled = viewModel.isAdvancedNormalizationEnabled.value,
-                        onAdvancedNormalizationEnabledChange = {
-                            viewModel.isAdvancedNormalizationEnabled.value = it
-                            getSharedPreferences("SupertonicPrefs", MODE_PRIVATE).edit {
-                                putBoolean(
-                                    "is_advanced_normalization",
-                                    it
-                                )
-                            }
-                        },
-
-                        narrationProfile = narrationProfile.value,
-                        punctuationPauses = punctuationPauses.value,
-                        onPunctuationPausesChange = { values ->
-                            punctuationPauses.value = values
-                            com.brahmadeo.supertonic.tts.utils.PunctuationSettings.write(getSharedPreferences("SupertonicPrefs", MODE_PRIVATE), values)
-                        },
-                        onNarrationProfileChange = { profile ->
-                            narrationProfile.value = profile
-                            saveStringPref("narration_profile", profile)
-                        },
-                        sibilanceMode = viewModel.sibilanceMode.intValue,
-                        onSibilanceModeChange = { mode ->
-                            viewModel.sibilanceMode.intValue = mode
-                            SupertonicTTS.sibilanceMode = mode
-                            getSharedPreferences("SupertonicPrefs", MODE_PRIVATE).edit {
-                                putInt("sibilance_reduction_mode", mode)
-                            }
-                        },
-
-                        onResetClick = {
-                            viewModel.inputText.value = ""
-                            val stopIntent = Intent(this, PlaybackService::class.java).apply { action = "STOP_PLAYBACK" }
-                            startService(stopIntent)
-                        },
-                        onSavedAudioClick = { startActivity(Intent(this, SavedAudioActivity::class.java)) },
-                        onHistoryClick = { historyLauncher.launch(Intent(this, HistoryActivity::class.java)) },
-                        onQueueClick = { startActivity(Intent(this, QueueActivity::class.java)) },
-                        onLexiconClick = { startActivity(Intent(this, LexiconActivity::class.java)) },
-                        onDeleteV1Click = { viewModel.showV1DeleteDialog.value = true },
-                        onDeleteV2Click = { viewModel.showV2DeleteDialog.value = true },
-                        onDeleteV3Click = { viewModel.showV3DeleteDialog.value = true },
-                        onOpenEbookClick = { 
-                            try {
-                                if (EbookManager.getRecentBooks(this).isEmpty()) {
-                                    ebookLauncher.launch(arrayOf("application/epub+zip", "application/pdf"))
+                            if(savedToken) TextButton({ editToken=true },enabled=!busy) { Text("Manage Hugging Face token") }
+                            OutlinedButton({runCatching { startActivity(Intent("com.android.settings.TTS_SETTINGS")) }
+                                .onFailure { startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) }},enabled=!busy) { Text("Android TTS settings") }
+                        } else if(ready) {
+                            Text("${engine.title} · ${lang.uppercase()}",style=MaterialTheme.typography.titleLarge)
+                            if(tab==1) {
+                                if(!cloning) {
+                                    if(voices.isNotEmpty()) Choice("Voice",selected,voices,!busy,{it.substringBeforeLast('.')},::selectVoice)
+                                    if(engine.clones(this@MainActivity,lang)) {
+                                        OutlinedButton({ preview.stop(); cloning=true },enabled=!busy) { Text("Create a voice") }
+                                        if(selected.startsWith("My - ")) TextButton({confirm="voice"},enabled=!busy) { Text("Delete voice") }
+                                    } else if(engine==Engine.mini) Text("This pack includes stock voices only. Add the Mini encoder to enable cloning.")
                                 } else {
-                                    val intent = Intent(this, EbookLibraryActivity::class.java)
-                                    ebookOutlineLauncher.launch(intent)
-                                }
-                            } catch (e: Exception) {
-                                Log.e("MainActivity", "Failed to open ebook library", e)
-                                ebookLauncher.launch(arrayOf("application/epub+zip", "application/pdf"))
-                            }
-                        },
-                        canDeleteV1 = AssetManager.isV1Ready(this) && (AssetManager.isV2Ready(this) || AssetManager.isV3Ready(this)) && currentModelVersion != "v1",
-                        isV2Ready = AssetManager.isV2Ready(this) && (AssetManager.isV1Ready(this) || AssetManager.isV3Ready(this)),
-                        isV3Ready = AssetManager.isV3Ready(this) && (AssetManager.isV1Ready(this) || AssetManager.isV2Ready(this)),
-
-                        canResume = viewModel.canResume.value,
-                        onResumeClick = {
-                            val intent = Intent(this, PlaybackActivity::class.java)
-                            intent.putExtra("is_resume", true)
-                            intent.flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-                            startActivity(intent)
-                        },
-
-                        showMiniPlayer = viewModel.showMiniPlayer.value,
-                        miniPlayerTitle = viewModel.miniPlayerTitle.value,
-                        miniPlayerIsPlaying = viewModel.miniPlayerIsPlaying.value,
-                        onMiniPlayerClick = {
-                            val intent = Intent(this, PlaybackActivity::class.java)
-                            intent.putExtra("is_resume", true)
-                            intent.flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-                            startActivity(intent)
-                        },
-                        onMiniPlayerPlayPauseClick = {
-                             if (playbackService?.isServiceActive == true) {
-                                try {
-                                    if (viewModel.miniPlayerIsPlaying.value) playbackService?.pause() else playbackService?.play()
-                                } catch (e: Exception) { e.printStackTrace() }
-                            }
-                        }
-                    )
-                }
-            }
-        }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        checkResumeState()
-    }
-
-    private fun loadPreferences() {
-        val prefs = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
-        narrationProfile.value = prefs.getString("narration_profile", "natural") ?: "natural"
-        punctuationPauses.value = com.brahmadeo.supertonic.tts.utils.PunctuationSettings.read(prefs)
-        viewModel.inputText.value = "" // Do not load user text from cleartext storage
-        val rawLang = prefs.getString("selected_lang", MainViewModel.DEFAULT_LANG) ?: MainViewModel.DEFAULT_LANG
-        viewModel.preferredModelEngine.value = AssetManager.preferredEngine(prefs, rawLang)
-        val targetVersion = resolveModelVersion(rawLang)
-        val sanitizedLang = AssetManager.sanitizeLanguageForModel(targetVersion, rawLang)
-        viewModel.currentLang.value = sanitizedLang
-        if (sanitizedLang != rawLang) {
-            saveStringPref("selected_lang", sanitizedLang)
-        }
-        viewModel.selectedVoiceFile.value = prefs.getString("selected_voice", MainViewModel.DEFAULT_VOICE) ?: MainViewModel.DEFAULT_VOICE
-        viewModel.selectedVoiceFile2.value = prefs.getString("selected_voice_2", MainViewModel.DEFAULT_VOICE_2) ?: MainViewModel.DEFAULT_VOICE_2
-        viewModel.isMixingEnabled.value = prefs.getBoolean("is_mixing_enabled", false)
-        viewModel.mixAlpha.floatValue = prefs.getFloat("mix_alpha", 0.5f)
-        val rawSpeed = prefs.getFloat("speed", MainViewModel.DEFAULT_SPEED)
-        val validatedSpeed = if (rawSpeed.isNaN()) MainViewModel.DEFAULT_SPEED else rawSpeed
-        viewModel.currentSpeed.floatValue = com.brahmadeo.supertonic.tts.utils.PlaybackSpeedUtils.clampPlaybackSpeed(validatedSpeed)
-        viewModel.currentSteps.intValue = prefs.getInt("diffusion_steps", MainViewModel.DEFAULT_STEPS)
-        viewModel.isAdvancedNormalizationEnabled.value = prefs.getBoolean("is_advanced_normalization", false)
-        val sMode = prefs.getInt("sibilance_reduction_mode", 1)
-        viewModel.sibilanceMode.intValue = sMode
-        SupertonicTTS.sibilanceMode = sMode
-    }
-
-    private fun checkNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }
-    }
-
-    private fun getLocalizedResource(context: Context, lang: String, resId: Int): String {
-        val locale = java.util.Locale.forLanguageTag(lang)
-        val config = android.content.res.Configuration(context.resources.configuration)
-        config.setLocales(android.os.LocaleList(locale))
-        val localizedContext = context.createConfigurationContext(config)
-        return localizedContext.resources.getString(resId)
-    }
-
-    private fun saveStringPref(key: String, value: String) {
-        getSharedPreferences("SupertonicPrefs", MODE_PRIVATE).edit(commit = true) {
-            putString(key, value)
-        }
-    }
-
-    private fun startDownload(version: String, onComplete: ((String) -> Unit)? = null) {
-        viewModel.startDownload(this, version) { completedVersion ->
-            if (onComplete != null) {
-                onComplete(completedVersion)
-            } else if (completedVersion == "v1" && viewModel.pendingEngineCode.isNotEmpty()) {
-                val engine = viewModel.pendingEngineCode
-                val lang = viewModel.pendingLangCode.ifEmpty { "en" }
-                viewModel.pendingEngineCode = ""
-                viewModel.pendingLangCode = ""
-                applyPreferredModelEngine(engine, "v1", lang)
-            } else {
-                initializeEngine(completedVersion)
-                val resetIntent = Intent(this, PlaybackService::class.java).apply { action = "RESET_ENGINE" }
-                startService(resetIntent)
-            }
-        }
-    }
-
-    private fun initializeEngine(version: String) {
-        val isReady = AssetManager.isVersionReady(this, version)
-        if (!isReady) {
-            Log.w("MainActivity", "Assets not ready for $version, triggering re-download")
-            startDownload(version)
-            return
-        }
-
-        val modelPath = File(filesDir, "$version/onnx").absolutePath
-        val libPath = applicationInfo.nativeLibraryDir + "/libonnxruntime.so"
-
-        if (SupertonicTTS.isInitialized(modelPath)) {
-            Log.i("MainActivity", "Engine already initialized for $version, skipping reload")
-            viewModel.isInitializing.value = false
-            currentModelVersion = version
-            setupVoicesMap(version, viewModel.currentLang.value)
-            return
-        }
-
-        currentModelVersion = version
-        viewModel.isInitializing.value = true
-        
-        lifecycleScope.launch {
-            withContext(Dispatchers.Main) {
-                setupVoicesMap(version, viewModel.currentLang.value)
-            }
-
-            val success = withContext(Dispatchers.IO) {
-                SupertonicTTS.initialize(modelPath, libPath)
-            }
-
-            withContext(Dispatchers.Main) {
-                viewModel.isInitializing.value = false
-                if (!success) {
-                    Log.e("MainActivity", "Failed to initialize engine for $version")
-                    Toast.makeText(this@MainActivity, "Failed to initialize TTS engine", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-    }
-
-    private fun switchModel(version: String) {
-        // Even if the version is the same, we might need to re-initialize 
-        // to update the voices map for a new language.
-        
-        // Lazy Check
-        val isReady = when (version) {
-            "v1" -> AssetManager.isV1Ready(this)
-            "v2" -> AssetManager.isV2Ready(this)
-            else -> AssetManager.isV3Ready(this)
-        }
-        
-        if (!isReady) {
-            // Trigger Download
-            startDownload(version)
-        } else {
-            // Instant Switch
-            initializeEngine(version)
-            Toast.makeText(this, "Switched to model $version", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun setupVoicesMap(version: String, lang: String) {
-        viewModel.voiceFiles.clear()
-        val voiceResources = mapOf(
-            "M1.json" to R.string.voice_m1,
-            "M2.json" to R.string.voice_m2,
-            "M3.json" to R.string.voice_m3,
-            "M4.json" to R.string.voice_m4,
-            "M5.json" to R.string.voice_m5,
-            "F1.json" to R.string.voice_f1,
-            "F2.json" to R.string.voice_f2,
-            "F3.json" to R.string.voice_f3,
-            "F4.json" to R.string.voice_f4,
-            "F5.json" to R.string.voice_f5
-        )
-
-        voiceResources.forEach { (filename, resId) ->
-            viewModel.voiceFiles[getLocalizedResource(this, lang, resId)] = filename
-        }
-
-        // Install any bundled Expressive Lite styles for V3 before listing voiceDir
-        AssetManager.installBundledVoiceStyles(this, version)
-
-        // Check dynamic dir for default listing
-        val voiceDir = File(filesDir, "$version/voice_styles")
-        if (voiceDir.exists()) {
-            val files = voiceDir.listFiles { _, name -> name.endsWith(".json") }
-            files?.sortedBy { it.name }?.forEach { file ->
-                if (!voiceResources.containsKey(file.name)) {
-                    val friendlyName = com.brahmadeo.supertonic.tts.utils.ExpressiveStyleResolver.BUNDLED_STYLES[file.name]
-                        ?: file.name.removeSuffix(".json")
-                    viewModel.voiceFiles[friendlyName] = file.name
-                }
-            }
-        }
-
-        // Validate that currently selected voices exist in the updated map
-        if (!viewModel.voiceFiles.values.contains(viewModel.selectedVoiceFile.value)) {
-            val fallbackVoice = if (viewModel.voiceFiles.values.contains("F1_Expressive_PTBR.json")) {
-                "F1_Expressive_PTBR.json"
-            } else {
-                "F3.json"
-            }
-            viewModel.selectedVoiceFile.value = fallbackVoice
-            saveStringPref("selected_voice", fallbackVoice)
-        }
-        if (!viewModel.voiceFiles.values.contains(viewModel.selectedVoiceFile2.value)) {
-            val fallbackVoice2 = "M2.json"
-            viewModel.selectedVoiceFile2.value = fallbackVoice2
-            saveStringPref("selected_voice_2", fallbackVoice2)
-        }
-    }
-
-    private fun generateAndPlay(text: String) {
-        val isReady = AssetManager.isVersionReady(this, currentModelVersion)
-        if (!isReady) {
-            startDownload(currentModelVersion)
-            return
-        }
-
-        if (viewModel.isInitializing.value) return
-
-        var stylePath = File(filesDir, "$currentModelVersion/voice_styles/${viewModel.selectedVoiceFile.value}").absolutePath
-        if (!File(stylePath).exists()) {
-             // This case should be covered by isReady, but as a fallback:
-             startDownload(currentModelVersion)
-             return
-        }
-
-        if (viewModel.isMixingEnabled.value) {
-            val stylePath2 = File(filesDir, "$currentModelVersion/voice_styles/${viewModel.selectedVoiceFile2.value}").absolutePath
-            if (File(stylePath2).exists()) {
-                stylePath = "$stylePath;$stylePath2;${viewModel.mixAlpha.floatValue}"
-            }
-        }
-        
-        val v1Name = viewModel.voiceFiles.entries.find { it.value == viewModel.selectedVoiceFile.value }?.key ?: "Voice 1"
-        val v2Name = viewModel.voiceFiles.entries.find { it.value == viewModel.selectedVoiceFile2.value }?.key ?: "Voice 2"
-        val voiceName = if (viewModel.isMixingEnabled.value) "Mixed: $v1Name + $v2Name" else v1Name
-
-        HistoryManager.saveItem(this, text, voiceName)
-
-        try {
-            if (playbackService?.isServiceActive == true) {
-                viewModel.queueDialogText = text
-                viewModel.showQueueDialog.value = true
-            } else {
-                launchPlaybackActivity(text, stylePath)
-            }
-        } catch (_: Exception) {
-            launchPlaybackActivity(text, stylePath)
-        }
-    }
-
-    private fun addToQueue(text: String) {
-        val isReady = AssetManager.isVersionReady(this, currentModelVersion)
-        if (!isReady) {
-            startDownload(currentModelVersion)
-            return
-        }
-
-        if (viewModel.isInitializing.value) return
-
-        var stylePath = File(filesDir, "$currentModelVersion/voice_styles/${viewModel.selectedVoiceFile.value}").absolutePath
-        if (viewModel.isMixingEnabled.value) {
-            val stylePath2 = File(filesDir, "$currentModelVersion/voice_styles/${viewModel.selectedVoiceFile2.value}").absolutePath
-            stylePath = "$stylePath;$stylePath2;${viewModel.mixAlpha.floatValue}"
-        }
-
-        try {
-            playbackService?.addToQueue(
-                text,
-                viewModel.currentLang.value,
-                stylePath,
-                viewModel.currentSpeed.floatValue,
-                viewModel.currentSteps.intValue,
-                0
-            )
-            Toast.makeText(this, getString(R.string.added_to_queue), Toast.LENGTH_SHORT).show()
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-    }
-
-    private fun playNow(text: String) {
-        val isReady = AssetManager.isVersionReady(this, currentModelVersion)
-        if (!isReady) {
-            startDownload(currentModelVersion)
-            return
-        }
-
-        if (viewModel.isInitializing.value) return
-
-        var stylePath = File(filesDir, "$currentModelVersion/voice_styles/${viewModel.selectedVoiceFile.value}").absolutePath
-        if (viewModel.isMixingEnabled.value) {
-            val stylePath2 = File(filesDir, "$currentModelVersion/voice_styles/${viewModel.selectedVoiceFile2.value}").absolutePath
-            stylePath = "$stylePath;$stylePath2;${viewModel.mixAlpha.floatValue}"
-        }
-        launchPlaybackActivity(text, stylePath)
-    }
-
-    private fun launchPlaybackActivity(text: String, stylePath: String) {
-        val intent = Intent(this, PlaybackActivity::class.java).apply {
-            putExtra(PlaybackActivity.EXTRA_TEXT, text)
-            putExtra(PlaybackActivity.EXTRA_VOICE_PATH, stylePath)
-            putExtra(PlaybackActivity.EXTRA_SPEED, viewModel.currentSpeed.floatValue)
-            putExtra(PlaybackActivity.EXTRA_STEPS, viewModel.currentSteps.intValue)
-            putExtra(PlaybackActivity.EXTRA_LANG, viewModel.currentLang.value)
-        }
-        startActivity(intent)
-    }
-
-    private fun importVoiceStyle(uri: Uri) {
-        lifecycleScope.launch(Dispatchers.IO) {
-            try {
-                val inputStream = contentResolver.openInputStream(uri) ?: return@launch
-                val jsonString = inputStream.bufferedReader().use { it.readText() }
-                
-                // Simple validation
-                val jsonObject = org.json.JSONObject(jsonString)
-                val hasTtl = jsonObject.has("style_ttl")
-                val hasDp = jsonObject.has("style_dp")
-                
-                if (!hasTtl || !hasDp) {
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(this@MainActivity, getString(R.string.import_voice_style_invalid), Toast.LENGTH_LONG).show()
-                    }
-                    return@launch
-                }
-                
-                // Resolve name
-                var displayName: String? = null
-                try {
-                    contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                        val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                        if (nameIndex != -1 && cursor.moveToFirst()) {
-                            displayName = cursor.getString(nameIndex)
-                        }
-                    }
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                }
-                
-                val fileName = if (!displayName.isNullOrBlank()) {
-                    val name = displayName!!
-                    val baseName = if (name.endsWith(".json", ignoreCase = true)) {
-                        name.substring(0, name.length - 5)
-                    } else {
-                        name
-                    }
-                    val sanitizedBaseName = baseName.replace(Regex("[\\\\/:*?\"<>|]"), "_")
-                    "$sanitizedBaseName.json"
-                } else {
-                    "custom_voice_${System.currentTimeMillis()}.json"
-                }
-                
-                // Save to active model version
-                val voiceDir = File(filesDir, "$currentModelVersion/voice_styles")
-                if (!voiceDir.exists()) {
-                    voiceDir.mkdirs()
-                }
-
-                val defaultVoiceFiles = setOf(
-                    "m1.json", "m2.json", "m3.json", "m4.json", "m5.json",
-                    "f1.json", "f2.json", "f3.json", "f4.json", "f5.json"
-                )
-                var candidateFileName = if (defaultVoiceFiles.contains(fileName.lowercase())) {
-                    "custom_$fileName"
-                } else {
-                    fileName
-                }
-
-                val baseName = candidateFileName.removeSuffix(".json")
-                var counter = 1
-                var destFile = File(voiceDir, candidateFileName)
-                while (destFile.exists()) {
-                    candidateFileName = "${baseName}_$counter.json"
-                    destFile = File(voiceDir, candidateFileName)
-                    counter++
-                }
-                val finalFileName = candidateFileName
-                destFile.writeText(jsonString)
-                
-                withContext(Dispatchers.Main) {
-                    // Refresh voice map
-                    setupVoicesMap(currentModelVersion, viewModel.currentLang.value)
-                    
-                    // Select new voice
-                    viewModel.selectedVoiceFile.value = finalFileName
-                    saveStringPref("selected_voice", finalFileName)
-                    
-                    // Reset playback service engine to reload style
-                    val resetIntent = Intent(this@MainActivity, PlaybackService::class.java).apply {
-                        action = "RESET_ENGINE"
-                    }
-                    startService(resetIntent)
-                    
-                    val friendlyName = finalFileName.removeSuffix(".json")
-                    Toast.makeText(
-                        this@MainActivity,
-                        getString(R.string.import_voice_style_success, friendlyName),
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            } catch (e: Exception) {
-                Log.e("MainActivity", "Failed to import voice style", e)
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(this@MainActivity, "Error: ${e.message}", Toast.LENGTH_LONG).show()
-                }
-            }
-        }
-    }
-
-    private fun deleteVoiceStyle() {
-        val voiceFile = viewModel.pendingDeleteVoiceFile.value ?: viewModel.selectedVoiceFile.value
-        viewModel.pendingDeleteVoiceFile.value = null
-        val defaultVoiceFiles = setOf(
-            "m1.json", "m2.json", "m3.json", "m4.json", "m5.json",
-            "f1.json", "f2.json", "f3.json", "f4.json", "f5.json"
-        )
-        if (defaultVoiceFiles.contains(voiceFile.lowercase())) return
-
-        try {
-            val file = File(filesDir, "$currentModelVersion/voice_styles/$voiceFile")
-            val deleted = file.exists() && file.delete()
-            if (!deleted) {
-                Toast.makeText(this, "Failed to delete voice style file", Toast.LENGTH_LONG).show()
-                return
-            }
-            
-            val friendlyName = voiceFile.removeSuffix(".json")
-            
-            // If the deleted voice was the currently selected voice, fall back to default
-            if (viewModel.selectedVoiceFile.value == voiceFile) {
-                val defaultVoice = MainViewModel.DEFAULT_VOICE
-                viewModel.selectedVoiceFile.value = defaultVoice
-                saveStringPref("selected_voice", defaultVoice)
-                
-                // Reset playback service engine to reload style
-                val resetIntent = Intent(this, PlaybackService::class.java).apply {
-                    action = "RESET_ENGINE"
-                }
-                startService(resetIntent)
-            }
-            
-            // Refresh voices list
-            setupVoicesMap(currentModelVersion, viewModel.currentLang.value)
-            
-            Toast.makeText(
-                this,
-                getString(R.string.delete_voice_success, friendlyName),
-                Toast.LENGTH_SHORT
-            ).show()
-        } catch (e: Exception) {
-            Log.e("MainActivity", "Failed to delete voice style", e)
-            Toast.makeText(this, "Error deleting voice style: ${e.message}", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    private fun resolveModelVersion(lang: String): String {
-        return AssetManager.preferredEngine(getSharedPreferences("SupertonicPrefs", MODE_PRIVATE), lang)
-    }
-
-    private fun onPreferredModelEngineChanged(newEngine: String) {
-        val currentEngine = viewModel.preferredModelEngine.value
-        if (currentEngine == newEngine) return
-
-        // Resolve new active model version
-        val targetVersion = AssetManager.resolveModelVersion(newEngine, viewModel.currentLang.value)
-        val sanitizedLang = AssetManager.sanitizeLanguageForModel(targetVersion, viewModel.currentLang.value)
-
-        val isReady = AssetManager.isVersionReady(this, targetVersion)
-        if (!isReady) {
-            viewModel.pendingLangCode = sanitizedLang
-            viewModel.pendingEngineCode = newEngine
-            if (targetVersion == "v2") {
-                viewModel.showV2ConfirmDialog.value = true
-            } else if (targetVersion == "v3") {
-                viewModel.showV3ConfirmDialog.value = true
-            } else {
-                startDownload("v1") {
-                    viewModel.pendingEngineCode = ""
-                    viewModel.pendingLangCode = ""
-                    applyPreferredModelEngine(newEngine, "v1", sanitizedLang)
-                }
-            }
-            return
-        }
-
-        applyPreferredModelEngine(newEngine, targetVersion, sanitizedLang)
-    }
-
-    private fun applyPreferredModelEngine(newEngine: String, targetVersion: String, sanitizedLang: String) {
-        viewModel.preferredModelEngine.value = newEngine
-        AssetManager.savePreferredEngine(getSharedPreferences("SupertonicPrefs", MODE_PRIVATE), sanitizedLang, targetVersion)
-
-        if (sanitizedLang != viewModel.currentLang.value) {
-            viewModel.currentLang.value = sanitizedLang
-        }
-        saveStringPref("selected_lang", sanitizedLang)
-
-        currentModelVersion = targetVersion
-        setupVoicesMap(targetVersion, sanitizedLang)
-
-        if (!viewModel.voiceFiles.values.contains(viewModel.selectedVoiceFile.value)) {
-            val fallbackVoice = "F3.json"
-            viewModel.selectedVoiceFile.value = fallbackVoice
-            saveStringPref("selected_voice", fallbackVoice)
-        } else {
-            saveStringPref("selected_voice", viewModel.selectedVoiceFile.value)
-        }
-
-        switchModel(targetVersion)
-        val resetIntent = Intent(this, PlaybackService::class.java).apply { action = "RESET_ENGINE" }
-        startService(resetIntent)
-    }
-
-    private fun extractUrl(text: String): String? {
-        val pattern = Regex("https?://\\S+")
-        val match = pattern.find(text)
-        return match?.value
-    }
-
-    private fun handleIntent(intent: Intent?) {
-        if (intent == null) return
-        if (intent.getBooleanExtra("intent_handled", false)) return
-        
-        val action = intent.action
-        val type = intent.type
-        
-        // 1. Check if the intent is a PDF or EPUB file import
-        val isViewFile = action == Intent.ACTION_VIEW && intent.data != null
-        val isSendFile = action == Intent.ACTION_SEND && IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) != null
-        
-        val fileUri = if (isViewFile) intent.data else if (isSendFile) IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) else null
-        
-        if (fileUri != null) {
-            val contentResolver = contentResolver
-            val mimeType = contentResolver.getType(fileUri)
-            val uriStr = fileUri.toString().lowercase()
-            
-            var fileName: String? = null
-            try {
-                contentResolver.query(fileUri, null, null, null, null)?.use { cursor ->
-                    val nameIdx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                    if (nameIdx != -1 && cursor.moveToFirst()) {
-                        fileName = cursor.getString(nameIdx)
-                    }
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-            
-            val isEbook = mimeType == "application/epub+zip" || 
-                          mimeType == "application/pdf" ||
-                          fileName?.lowercase()?.endsWith(".epub") == true ||
-                          fileName?.lowercase()?.endsWith(".pdf") == true ||
-                          uriStr.endsWith(".epub") || uriStr.contains(".epub?") ||
-                          uriStr.endsWith(".pdf") || uriStr.contains(".pdf?")
-                          
-            if (isEbook) {
-                intent.putExtra("intent_handled", true)
-                val localPath = EbookManager.importBook(this, fileUri)
-                if (localPath != null) {
-                    val outlineIntent = Intent(this, EbookOutlineActivity::class.java).apply {
-                        putExtra(EbookOutlineActivity.EXTRA_URI, localPath)
-                    }
-                    ebookOutlineLauncher.launch(outlineIntent)
-                } else {
-                    Toast.makeText(this, "Failed to import book", Toast.LENGTH_SHORT).show()
-                }
-                return
-            }
-        }
-        
-        // 2. Fall back to existing text sharing logic
-        if (action == Intent.ACTION_SEND && type == "text/plain") {
-            intent.putExtra("intent_handled", true)
-            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT) ?: ""
-            val url = extractUrl(sharedText)
-            if (url != null) {
-                Toast.makeText(this, "Fetching webpage text...", Toast.LENGTH_SHORT).show()
-                lifecycleScope.launch {
-                    try {
-                        val webText = ebookParser.extractWebpageText(url)
-                        if (webText.isNotBlank()) {
-                            viewModel.inputText.value = prepareTextForTts(webText, viewModel.currentLang.value)
-                            Toast.makeText(this@MainActivity, "Webpage text loaded", Toast.LENGTH_SHORT).show()
-                        } else {
-                            viewModel.inputText.value = prepareTextForTts(sharedText, viewModel.currentLang.value)
-                        }
-                    } catch (e: Exception) {
-                        e.printStackTrace()
-                        viewModel.inputText.value = prepareTextForTts(sharedText, viewModel.currentLang.value)
-                        Toast.makeText(this@MainActivity, "Failed to fetch webpage text", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            } else if (sharedText.isNotBlank()) {
-                viewModel.inputText.value = prepareTextForTts(sharedText, viewModel.currentLang.value)
-            }
-        } else {
-            val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: intent.data?.getQueryParameter("text")
-            if (!text.isNullOrEmpty()) {
-                intent.putExtra("intent_handled", true)
-                val url = extractUrl(text)
-                if (url != null) {
-                    Toast.makeText(this, "Fetching webpage text...", Toast.LENGTH_SHORT).show()
-                    lifecycleScope.launch {
-                        try {
-                            val webText = ebookParser.extractWebpageText(url)
-                            if (webText.isNotBlank()) {
-                                viewModel.inputText.value = prepareTextForTts(webText, viewModel.currentLang.value)
-                                Toast.makeText(this@MainActivity, "Webpage text loaded", Toast.LENGTH_SHORT).show()
-                            } else {
-                                viewModel.inputText.value = prepareTextForTts(text, viewModel.currentLang.value)
-                            }
-                        } catch (e: Exception) {
-                            e.printStackTrace()
-                            viewModel.inputText.value = prepareTextForTts(text, viewModel.currentLang.value)
-                        }
-                    }
-                } else {
-                    viewModel.inputText.value = prepareTextForTts(text, viewModel.currentLang.value)
-                }
-            }
-        }
-    }
-
-    private fun checkResumeState() {
-        if (viewModel.isDownloading.value) return
-
-        val prefs = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
-        val lastText = prefs.getString("last_text", null)
-        val isPlayingPref = prefs.getBoolean("is_playing", false)
-
-        if (lastText.isNullOrEmpty()) {
-            viewModel.canResume.value = false
-            return
-        }
-
-        // If service is already active, we just sync the mini player state
-        try {
-            if (playbackService != null && playbackService?.isServiceActive == true) {
-                runOnUiThread {
-                    viewModel.showMiniPlayer.value = true
-                    viewModel.miniPlayerTitle.value = lastText
-                    viewModel.canResume.value = false // Mini player handles it
-                }
-                return
-            }
-        } catch (_: Exception) { }
-
-        viewModel.canResume.value = isPlayingPref
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        handleIntent(intent)
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        if (isBound) {
-            try {
-                playbackService?.removeListener(playbackListener)
-            } catch (_: Exception) { }
-            unbindService(connection)
-            isBound = false
-        }
-    }
-
-    private fun migrateSavedAudioFiles() {
-        val prefs = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
-        if (prefs.getBoolean("audio_migration_done", false)) return
-
-        lifecycleScope.launch(Dispatchers.IO) {
-            try {
-                val oldMusicDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
-                val oldAppDir = File(oldMusicDir, "Supertonic Audio")
-                val newAppDir = getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: File(filesDir, "Music")
-                
-                if (!oldAppDir.exists()) {
-                    prefs.edit { putBoolean("audio_migration_done", true) }
-                    return@launch
-                }
-
-                if (oldAppDir.isDirectory) {
-                    if (!newAppDir.exists()) {
-                        newAppDir.mkdirs()
-                    }
-                    val files = oldAppDir.listFiles()
-                    var migrationSuccessful = files != null
-                    if (files != null) {
-                        for (file in files) {
-                            if (file.isFile && file.name.endsWith(".wav")) {
-                                val destFile = File(newAppDir, file.name)
-                                val success = file.renameTo(destFile)
-                                if (!success) {
-                                    try {
-                                        file.inputStream().use { input ->
-                                            destFile.outputStream().use { output ->
-                                                input.copyTo(output)
-                                            }
-                                        }
-                                        if (!file.delete()) {
-                                            migrationSuccessful = false
-                                        }
-                                    } catch (e: Exception) {
-                                        e.printStackTrace()
-                                        migrationSuccessful = false
+                                    Text("Use 5–8 seconds of one speaker in a quiet room. Everything stays on this phone.")
+                                    if(isActive) Text("Saving selects this voice for apps using Aborgue in ${lang.uppercase()}.")
+                                    Text(if(engine==Engine.mini) "Aborgue saves a voice file and transcript." else "Pocket stores a private WAV reference for synthesis.")
+                                    Row(verticalAlignment=Alignment.CenterVertically) {
+                                        Checkbox(consent,{ consent=it },enabled=!busy)
+                                        Text("This is my voice or I have permission to use it.")
                                     }
+                                    Row {
+                                        TextButton({audio.launch(arrayOf("audio/*"))},enabled=consent && !busy) { Text("Import clip") }
+                                        TextButton({mic.launch(Manifest.permission.RECORD_AUDIO)},enabled=consent && !busy) { Text("Record") }
+                                    }
+                                    clip?.let { data ->
+                                        Text("Reference · %.1f s".format(data.size/24000f))
+                                        OutlinedTextField(name,{name=it.take(40)},label={Text("Voice name")},enabled=!busy)
+                                        if(engine==Engine.mini) OutlinedTextField(transcript,{ transcript=it.take(600) },
+                                            label={Text("Exact words in the clip")},enabled=!busy)
+                                        Button({ runTask("Preparing voice…") {
+                                            val id=withContext(Dispatchers.IO) { saveClone(engine,lang,name.trim(),transcript.trim(),data) }
+                                            selectVoice(id)
+                                            resetClip()
+                                            "Voice saved. Test it below."
+                                        } },enabled=consent && name.isNotBlank() && (engine!=Engine.mini || transcript.isNotBlank()) && !busy) { Text("Save and select") }
+                                    }
+                                    TextButton({resetClip()},enabled=!busy) { Text("Cancel") }
                                 }
+                            } else Tuning(engine,lang,voices)
+                            if(!cloning && voices.isNotEmpty()) {
+                                OutlinedTextField(sample,{sample=it.take(1200)},label={Text("Test phrase")},minLines=3,modifier=Modifier.fillMaxWidth())
+                                Row {
+                                    Button({status="Playing…"; preview.play(this@MainActivity,engine,lang,sample){status=it}},
+                                        enabled=sample.isNotBlank() && !busy) { Text("Play") }
+                                    TextButton({ preview.stop(); status="" }) { Text("Stop") }
+                                }
+                                if(!isActive || settings.getString("selected_lang","en")!=lang) OutlinedButton({
+                                    settings.edit().putString("active.$lang",engine.name).putString("selected_lang",lang).apply()
+                                    revision++; status="Saved for ${lang.uppercase()}"
+                                }) { Text("Use for ${lang.uppercase()}") }
+                                else Text("Active for ${lang.uppercase()}. Changes apply to new requests.")
                             }
                         }
                     }
-                    if (migrationSuccessful) {
-                        val remainingFiles = oldAppDir.listFiles()
-                        if (remainingFiles == null || remainingFiles.isEmpty()) {
-                            oldAppDir.delete()
-                        }
-                        prefs.edit { putBoolean("audio_migration_done", true) }
-                    }
                 }
-            } catch (e: Exception) {
-                e.printStackTrace()
             }
         }
     }
+}
+
+@Composable private fun Choice(label: String,value: String,items: List<String>,enabled: Boolean=true,
+    display: (String)->String={it}, choose: (String)->Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton({open=true},enabled=enabled,modifier=Modifier.fillMaxWidth()) {
+            Text("$label · ${display(value)}")
+            Icon(Icons.Default.ArrowDropDown,null)
+        }
+        DropdownMenu(expanded=open,onDismissRequest={open=false},modifier=Modifier.heightIn(max=360.dp)) {
+            items.forEach { entry ->
+                DropdownMenuItem(text={Text(display(entry))},onClick={ open=false; choose(entry) })
+            }
+        }
+    }
+}
+
+@Composable private fun Level(label: String,initial: Float,range: ClosedFloatingPointRange<Float>,
+    integral: Boolean=false,save: (Float)->Unit) {
+    var value by remember { mutableFloatStateOf(initial.coerceIn(range)) }
+    Text("$label · "+if(integral) value.roundToInt().toString() else "%.2f".format(value))
+    Slider(value,{value=it},valueRange=range,onValueChangeFinished={ save(value) })
+}
+
+@Composable private fun MainActivity.Tuning(e: Engine,lang: String,voices: List<String>) {
+    val p=settings
+    val prefix="$e.$lang"
+    Level("Speed",p.getFloat("$prefix.speed",1f),0.5f..(if(Engine.pocket.installed()) 3f else 1.4f)) {
+        p.edit().putFloat("$prefix.speed",it).apply()
+    }
+    if(e.supertonic || e==Engine.pocket) {
+        val old=if(e.supertonic) p.getInt("diffusion_steps",8) else 1
+        Level(if(e.supertonic) "Diffusion steps" else "Flow steps",p.getInt("$prefix.steps",old).toFloat(),1f..10f,true) {
+            p.edit().putInt("$prefix.steps",it.roundToInt()).apply()
+        }
+    }
+    if(e==Engine.phonon || e==Engine.pocket) {
+        Level("Temperature",p.getFloat("$prefix.temperature",0.3f),0f..1f) {
+            p.edit().putFloat("$prefix.temperature",it).apply()
+        }
+    }
+    if(e.supertonic) {
+        Level("Gain",p.getFloat("$prefix.gain",2.5f),0.5f..3f) { p.edit().putFloat("$prefix.gain",it).apply() }
+        Level("Sibilance reduction",p.getInt("$prefix.sibilance",p.getInt("sibilance_reduction_mode",1)).toFloat(),0f..2f,true) {
+            p.edit().putInt("$prefix.sibilance",it.roundToInt()).apply()
+        }
+        var second by remember { mutableStateOf(p.getString("$prefix.mix",null)?.takeIf { it in voices } ?: "Off") }
+        Choice("Blend with",second,listOf("Off")+voices) {
+            second=it
+            p.edit().putString("$prefix.mix",it.takeUnless { v -> v=="Off" }).apply()
+        }
+        if(second!="Off") Level("Blend",p.getFloat("$prefix.alpha",0.5f),0f..1f) {
+            p.edit().putFloat("$prefix.alpha",it).apply()
+        }
+        var advanced by remember { mutableStateOf(p.getBoolean("is_advanced_normalization",false)) }
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            Checkbox(advanced,{advanced=it; p.edit().putBoolean("is_advanced_normalization",it).apply()})
+            Text("Advanced normalization · all Supertonic models")
+        }
+    }
+    var profile by remember { mutableStateOf(p.getString("$prefix.profile",p.getString("narration_profile","natural")) ?: "natural") }
+    Choice("Pauses",profile,listOf("compact","natural","audiobook","custom")) {
+        profile=it
+        p.edit().putString("$prefix.profile",it).apply()
+    }
+    if(profile=="custom") {
+        Text("Shared pause lengths in milliseconds")
+        PunctuationSettings.read(p).forEach { (boundary,delay) ->
+            key(boundary) {
+                Level(boundary,delay.toFloat(),0f..2000f,true) {
+                    p.edit().putInt("punctuation_pause_$boundary",it.roundToInt()).apply()
+                }
+            }
+        }
+    }
+    OutlinedButton({startActivity(Intent(this,LexiconActivity::class.java))}) { Text("Pronunciation dictionary") }
 }
