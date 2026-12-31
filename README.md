@@ -20,7 +20,7 @@ Em **Setup**, escolha o idioma e o motor e toque em **Download**. O app baixa, v
 | [Gradium Phonon](https://github.com/gradium-ai/xn-ptts#model-setup) | 31m público em inglês. 40m nos outros idiomas, com acesso no Hugging Face. |
 | [Pocket TTS](https://github.com/The-unknown-Shadowman/PocketTTS-Android-Engine#language-packs) | Pacotes FP32 para português, inglês, alemão, espanhol, italiano e polonês. Francês e holandês exigem um ZIP compatível. |
 
-Para os modelos restritos, toque em **Open model terms**, aceite os termos na conta do Hugging Face e cole no app um [token de leitura](https://huggingface.co/settings/tokens) com acesso ao modelo. O app não grava o token. Para arquivos que você já possui, use **Import local files**. O Pocket exige ZIP com manifest.json, models/ e WAV em voices/. Para Mini ou Phonon, use um ZIP com os arquivos na raiz ou selecione os arquivos juntos.
+Para os modelos restritos, toque em **Open model terms**, aceite os termos na conta do Hugging Face com acesso ao modelo. Em **Add Hugging Face token**, cole um [token de leitura](https://huggingface.co/settings/tokens) e toque em **Save** uma vez. O app guarda o token criptografado no aparelho e o reutiliza nos modelos restritos. Para trocar ou apagar, use **Setup → Manage Hugging Face token**. Para arquivos que você já possui, use **Import local files**. O Pocket exige ZIP com manifest.json, models/ e WAV em voices/. Para Mini ou Phonon, use um ZIP com os arquivos na raiz ou selecione os arquivos juntos.
 
 ## Criar uma voz
 

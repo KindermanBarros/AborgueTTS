@@ -84,6 +84,42 @@ class MainActivity : ComponentActivity() {
                 finally { busy=false; recordingNow=false; revision++ }
             }
         }
+        val tokens = remember { HuggingFaceToken(applicationContext) }
+        var savedToken by remember { mutableStateOf(tokens.exists()) }
+        var editToken by remember { mutableStateOf(false) }
+        if (editToken) {
+            var input by remember { mutableStateOf("") }
+            AlertDialog(onDismissRequest={ editToken=false },
+                title={ Text("Hugging Face token") },
+                text={
+                    Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                        Text("Aborgue encrypts your read token on this device and reuses it for restricted models.")
+                        OutlinedTextField(input, { input=it.trim() }, singleLine=true,
+                            label={ Text(if(savedToken) "New read token" else "Read token") },
+                            visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                            keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(
+                                keyboardType=androidx.compose.ui.text.input.KeyboardType.Password))
+                        if(savedToken) TextButton({
+                            editToken=false
+                            runTask("Removing token…") {
+                                withContext(Dispatchers.IO) { tokens.remove() }
+                                savedToken=false
+                                "Token removed from this device"
+                            }
+                        }) { Text("Remove saved token") }
+                    }
+                },
+                confirmButton={ Button({
+                    val value=input
+                    editToken=false
+                    runTask("Saving token…") {
+                        withContext(Dispatchers.IO) { tokens.save(value) }
+                        savedToken=true
+                        "Token saved on this device"
+                    }
+                },enabled=input.isNotBlank()) { Text("Save") } },
+                dismissButton={ TextButton({ editToken=false }) { Text("Cancel") } })
+        }
         val pack = rememberLauncherForActivityResult(OpenMultipleDocuments()) { files ->
             if(files.isNotEmpty()) runTask("Checking model files…") {
                 withContext(Dispatchers.IO) { importPack(engine,lang,files) }
@@ -194,24 +230,19 @@ class MainActivity : ComponentActivity() {
                                 } },enabled=!busy) { Text("Download ${engine.title}") }
                             } else {
                                 val source = remember(key) { engine.source(lang) }
-                                var token by remember(key) { mutableStateOf("") }
                                 if(source?.gated == true) {
-                                    Text("Accept the model terms on Hugging Face, then paste a read token with access. Aborgue won’t save it.")
+                                    Text("Accept the model terms on Hugging Face. " +
+                                        if(savedToken) "Your saved token will be used." else "Add a read token once for all restricted models.")
                                     TextButton({ startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(source.page))) },enabled=!busy) {
                                         Text("Open model terms")
                                     }
-                                    OutlinedTextField(token, { token=it.trim() }, singleLine=true, enabled=!busy,
-                                        label={ Text("Hugging Face read token") },
-                                        visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                                        keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(
-                                            keyboardType=androidx.compose.ui.text.input.KeyboardType.Password))
+                                    if(!savedToken) Button({ editToken=true },enabled=!busy) { Text("Add Hugging Face token") }
                                 }
                                 if(source!=null) {
                                     Button({
-                                        val credential=token
-                                        token=""
                                         runTask("Starting download…") {
                                             withContext(Dispatchers.IO) {
+                                                val credential=if(source.gated) tokens.read() else ""
                                                 val job=currentCoroutineContext().job
                                                 importPack(engine,lang,source=source,token=credential) { message ->
                                                     job.ensureActive()
@@ -221,12 +252,13 @@ class MainActivity : ComponentActivity() {
                                             tab=1
                                             "Model installed"
                                         }
-                                    },enabled=!busy && (!source.gated || token.isNotBlank())) {
+                                    },enabled=!busy && (!source.gated || savedToken)) {
                                         Text("Download ${engine.title}")
                                     }
                                 } else Text("No official download for this language. Import a compatible Pocket ZIP.")
                                 TextButton({pack.launch(arrayOf("*/*"))},enabled=!busy) { Text("Import local files") }
                             }
+                            if(savedToken) TextButton({ editToken=true },enabled=!busy) { Text("Manage Hugging Face token") }
                             OutlinedButton({runCatching { startActivity(Intent("com.android.settings.TTS_SETTINGS")) }
                                 .onFailure { startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) }},enabled=!busy) { Text("Android TTS settings") }
                         } else if(ready) {
