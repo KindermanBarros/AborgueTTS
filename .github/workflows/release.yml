@@ -102,10 +102,10 @@ jobs:
         uses: r0adkll/sign-android-release@v1
         with:
           releaseDirectory: app/build/outputs/apk/release
-          signingKeyBase64: ${{ secrets.KEYSTORE_BASE64 }}
-          alias: ${{ secrets.KEY_ALIAS }}
-          keyStorePassword: ${{ secrets.KEYSTORE_PASSWORD }}
-          keyPassword: ${{ secrets.KEY_PASSWORD }}
+          signingKeyBase64: ${{ secrets.ABORGUE_KEYSTORE_BASE64 }}
+          alias: aborgue
+          keyStorePassword: ${{ secrets.ABORGUE_PASSWORD }}
+          keyPassword: ${{ secrets.ABORGUE_PASSWORD }}
         env:
           BUILD_TOOLS_VERSION: "35.0.0"
 
@@ -115,10 +115,10 @@ jobs:
         uses: r0adkll/sign-android-release@v1
         with:
           releaseDirectory: app/build/outputs/bundle/release
-          signingKeyBase64: ${{ secrets.KEYSTORE_BASE64 }}
-          alias: ${{ secrets.KEY_ALIAS }}
-          keyStorePassword: ${{ secrets.KEYSTORE_PASSWORD }}
-          keyPassword: ${{ secrets.KEY_PASSWORD }}
+          signingKeyBase64: ${{ secrets.ABORGUE_KEYSTORE_BASE64 }}
+          alias: aborgue
+          keyStorePassword: ${{ secrets.ABORGUE_PASSWORD }}
+          keyPassword: ${{ secrets.ABORGUE_PASSWORD }}
         env:
           BUILD_TOOLS_VERSION: "35.0.0"
 
@@ -132,7 +132,7 @@ jobs:
           set -euo pipefail
           tag="aborgue-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then tag="$GITHUB_REF_NAME"; fi
-          name="Supertonic-${GITHUB_REF_NAME//\//-}"
+          name="AborgueTTS-${GITHUB_REF_NAME//\//-}"
           mv -- "$APK" "$name.apk"
           assets=("$name.apk")
           if [[ "$INCLUDE_BUNDLE" == true ]]; then

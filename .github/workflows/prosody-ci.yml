@@ -60,15 +60,14 @@ jobs:
       - name: Build APK with persistent signing identity
         if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          ABORGUE_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          ABORGUE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          ABORGUE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.ABORGUE_KEYSTORE_BASE64 }}
+          ABORGUE_STORE_PASSWORD: ${{ secrets.ABORGUE_PASSWORD }}
+          ABORGUE_KEY_ALIAS: aborgue
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -z "$KEYSTORE_BASE64" || -z "$ABORGUE_STORE_PASSWORD" || -z "$ABORGUE_KEY_ALIAS" || -z "$ABORGUE_KEY_PASSWORD" ]]; then
-            echo "::error::Configure the four existing release signing secrets; refusing to publish an APK with a rotating debug key."
+          if [[ -z "$KEYSTORE_BASE64" || -z "$ABORGUE_STORE_PASSWORD" ]]; then
+            echo "::error::Configure ABORGUE_KEYSTORE_BASE64 and ABORGUE_PASSWORD; refusing to publish an APK with a rotating debug key."
             exit 1
           fi
           umask 077

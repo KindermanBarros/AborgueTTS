@@ -18,6 +18,23 @@ class MobileEngineTest {
         assertFalse("zh" in Engine.pocket.codes)
         assertTrue("zh" in Engine.mini.codes)
     }
+    @Test fun directDownloadsMatchModelAccess() {
+        val pt = requireNotNull(Engine.pocket.source("pt"))
+        assertFalse(pt.gated)
+        assertTrue(pt.files.values.single().endsWith("/v0.5.5/PocketTTS-portuguese-FP32.zip"))
+        assertTrue(Engine.pocket.source("pl")!!.files.values.single().contains("v0.5.11"))
+        assertNull(Engine.pocket.source("fr"))
+        assertNull(Engine.pocket.source("nl"))
+        val mini = requireNotNull(Engine.mini.source("pt"))
+        assertTrue(mini.gated)
+        assertTrue(encoder in mini.files && "japanese/sys.dic" in mini.files)
+        for (lang in Engine.phonon.codes) {
+            val source = requireNotNull(Engine.phonon.source(lang))
+            assertEquals(lang != "en",source.gated)
+            assertTrue(source.page.endsWith("-$lang"))
+            assertTrue("model.q8.gguf" in source.files)
+        }
+    }
     @Test fun packsStayInsideStaging() {
         for (path in listOf("../a","/a","models/../../x","x\\y","a//b","a/.cache/file",".languages"))
             assertFalse(path,safeEntry(path))

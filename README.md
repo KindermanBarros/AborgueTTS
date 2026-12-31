@@ -11,14 +11,16 @@ Motor de voz offline para Android, derivado do [Supertonic para Android](https:/
 
 ## Modelos
 
-Os pesos ficam fora do APK. Use fontes confiáveis e consulte as condições de cada modelo. Alguns repositórios exigem login e aceite dos termos no navegador. Para selecionar vários arquivos no Android, pressione o primeiro e toque nos demais.
+Em **Setup**, escolha o idioma e o motor e toque em **Download**. O app baixa, verifica e instala os arquivos antes de abrir **Test**. Mantenha o app aberto durante a transferência. Os pesos ficam fora do APK.
 
-| Motor | Instalação | Ajustes |
-| --- | --- | --- |
-| Supertonic 1, 2 e 3 | Download pelo app. O v3 inclui os estilos Expressive Lite. | Passos de difusão, ganho, sibilância e mistura de vozes |
-| [NeuTTS Mini 1](https://huggingface.co/neuphonic/neutts-mini-1) | Selecione neutts-backbone-q8_0.gguf e neutts-decoder-q8_0.gguf juntos. Junte neutts-voice-encoder-q8_0.gguf para criar vozes. Para japonês, use um ZIP com esses arquivos na raiz e a pasta japanese/. | Voz de fábrica ou criada, velocidade e pausas |
-| [Gradium Phonon](https://github.com/gradium-ai/xn-ptts#model-setup) | Selecione config.json, tokenizer.json, model.q8.gguf ou model.safetensors e a voz default-voice.safetensors. Um ZIP também pode incluir voices/ ou embeddings/. Um checkpoint por vez. | Vozes do pacote e temperatura |
-| [Pocket TTS](https://github.com/The-unknown-Shadowman/PocketTTS-Android-Engine#language-packs) | Importe o ZIP Android do idioma com manifest.json, models/ e uma referência WAV em voices/. | Temperatura, passos de fluxo e voz de referência |
+| Motor | Download pelo app |
+| --- | --- |
+| Supertonic 1, 2 e 3 | Direto. O v3 inclui os estilos Expressive Lite. |
+| [NeuTTS Mini 1](https://huggingface.co/neuphonic/neutts-mini-1) | Pacote Q8 com codificador de voz e dicionário japonês. Requer acesso no Hugging Face. |
+| [Gradium Phonon](https://github.com/gradium-ai/xn-ptts#model-setup) | 31m público em inglês. 40m nos outros idiomas, com acesso no Hugging Face. |
+| [Pocket TTS](https://github.com/The-unknown-Shadowman/PocketTTS-Android-Engine#language-packs) | Pacotes FP32 para português, inglês, alemão, espanhol, italiano e polonês. Francês e holandês exigem um ZIP compatível. |
+
+Para os modelos restritos, toque em **Open model terms**, aceite os termos na conta do Hugging Face e cole no app um [token de leitura](https://huggingface.co/settings/tokens) com acesso ao modelo. O app não grava o token. Para arquivos que você já possui, use **Import local files**. O Pocket exige ZIP com manifest.json, models/ e WAV em voices/. Para Mini ou Phonon, use um ZIP com os arquivos na raiz ou selecione os arquivos juntos.
 
 ## Criar uma voz
 

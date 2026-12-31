@@ -86,7 +86,7 @@ class MainActivity : ComponentActivity() {
         }
         val pack = rememberLauncherForActivityResult(OpenMultipleDocuments()) { files ->
             if(files.isNotEmpty()) runTask("Checking model files…") {
-                withContext(Dispatchers.IO) { synchronized(Speech) { Speech.unload(); importPack(engine,lang,files) } }
+                withContext(Dispatchers.IO) { importPack(engine,lang,files) }
                 tab=1
                 "Model installed"
             }
@@ -167,7 +167,7 @@ class MainActivity : ComponentActivity() {
                                     Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically) {
                                         Column(Modifier.weight(1f)) {
                                             Text(e.title,style=MaterialTheme.typography.titleMedium)
-                                            Text(if(done) "Installed" else if(e.supertonic) "Download" else "Import model",
+                                            Text(if(done) "Installed" else if(e.supertonic || e.source(lang)!=null) "Download" else "Import model",
                                                 style=MaterialTheme.typography.bodySmall)
                                         }
                                         if(e==engine) Icon(Icons.Default.Check,null)
@@ -193,16 +193,39 @@ class MainActivity : ComponentActivity() {
                                     "Model installed"
                                 } },enabled=!busy) { Text("Download ${engine.title}") }
                             } else {
-                                Text(when(engine) {
-                                    Engine.mini -> "Select the Q8 backbone and decoder together. Include the Q8 voice encoder for cloning. For Japanese, import a ZIP with the japanese/ folder."
-                                    Engine.phonon -> "Select config.json, tokenizer.json, weights and voice files together, or import a ZIP."
-                                    else -> "Choose a Pocket TTS Android ZIP for this language with its manifest, models and voices."
-                                })
-                                Text("Only import packs from sources you trust.")
-                                Row {
-                                    TextButton({startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(engine.url)))},enabled=!busy) { Text("Get model") }
-                                    Button({pack.launch(arrayOf("*/*"))},enabled=!busy) { Text("Import files") }
+                                val source = remember(key) { engine.source(lang) }
+                                var token by remember(key) { mutableStateOf("") }
+                                if(source?.gated == true) {
+                                    Text("Accept the model terms on Hugging Face, then paste a read token with access. Aborgue won’t save it.")
+                                    TextButton({ startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(source.page))) },enabled=!busy) {
+                                        Text("Open model terms")
+                                    }
+                                    OutlinedTextField(token, { token=it.trim() }, singleLine=true, enabled=!busy,
+                                        label={ Text("Hugging Face read token") },
+                                        visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                        keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(
+                                            keyboardType=androidx.compose.ui.text.input.KeyboardType.Password))
                                 }
+                                if(source!=null) {
+                                    Button({
+                                        val credential=token
+                                        token=""
+                                        runTask("Starting download…") {
+                                            withContext(Dispatchers.IO) {
+                                                val job=currentCoroutineContext().job
+                                                importPack(engine,lang,source=source,token=credential) { message ->
+                                                    job.ensureActive()
+                                                    runOnUiThread { if(busy) status=message }
+                                                }
+                                            }
+                                            tab=1
+                                            "Model installed"
+                                        }
+                                    },enabled=!busy && (!source.gated || token.isNotBlank())) {
+                                        Text("Download ${engine.title}")
+                                    }
+                                } else Text("No official download for this language. Import a compatible Pocket ZIP.")
+                                TextButton({pack.launch(arrayOf("*/*"))},enabled=!busy) { Text("Import local files") }
                             }
                             OutlinedButton({runCatching { startActivity(Intent("com.android.settings.TTS_SETTINGS")) }
                                 .onFailure { startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) }},enabled=!busy) { Text("Android TTS settings") }

@@ -151,32 +151,31 @@ android {
         }
     }
 
-    // CI uses the same persistent signing identity as release APKs.
-    // Never silently generate a new debug key for a distributable CI build.
+    // Developer and CI builds share a certificate without storing secrets in the checkout.
     def ciSigning = providers.gradleProperty("stableCiSigning").map { it.toBoolean() }.orElse(false).get()
-    if (ciSigning) {
-        def signingEnv = ["ABORGUE_KEYSTORE", "ABORGUE_STORE_PASSWORD", "ABORGUE_KEY_ALIAS", "ABORGUE_KEY_PASSWORD"]
-        signingEnv.each { name ->
-            if (!System.getenv(name)) throw new GradleException("Missing stable signing setting: " + name)
-        }
-        if (!file(System.getenv("ABORGUE_KEYSTORE")).isFile()) {
-            throw new GradleException("Stable CI keystore file is missing")
-        }
+    def localDir = new File(System.getProperty("user.home"), ".android/aborgue")
+    def localSigning = !System.getenv("CI") && localDir.isDirectory()
+    def stableSigning = ciSigning || localSigning
+    if (stableSigning) {
+        def store = ciSigning ? file(providers.environmentVariable("ABORGUE_KEYSTORE").get()) : new File(localDir, "aborgue.p12")
+        def password = ciSigning ? providers.environmentVariable("ABORGUE_STORE_PASSWORD").get() : new File(localDir, "password").text.trim()
+        if (!store.isFile() || !password) throw new GradleException("Missing Aborgue signing credentials")
         signingConfigs {
             stableCi {
-                storeFile file(System.getenv("ABORGUE_KEYSTORE"))
-                storePassword System.getenv("ABORGUE_STORE_PASSWORD")
-                keyAlias System.getenv("ABORGUE_KEY_ALIAS")
-                keyPassword System.getenv("ABORGUE_KEY_PASSWORD")
+                storeFile store
+                storePassword password
+                keyAlias "aborgue"
+                keyPassword password
             }
         }
     }
 
     buildTypes {
         debug {
-            if (ciSigning) signingConfig signingConfigs.stableCi
+            if (stableSigning) signingConfig signingConfigs.stableCi
         }
         release {
+            if (localSigning) signingConfig signingConfigs.stableCi
             minifyEnabled = true
             shrinkResources = true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
