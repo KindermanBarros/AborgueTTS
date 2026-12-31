@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
 : "${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME to NDK r29}"
+export ANDROID_NDK="$ANDROID_NDK_HOME" ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
 mkdir -p build/engines app/libs app/src/main/jniLibs/arm64-v8a
 cd build/engines
 checkout() {
