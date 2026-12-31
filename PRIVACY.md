@@ -1,29 +1,9 @@
-# Privacy Policy
+# Aborgue TTS privacy
 
-**Last updated:** April 20, 2026
+Synthesis runs on the device. Aborgue uses the internet to download model files. Opening a model source opens the browser. The build script disables the NeuTTS reporting provider. Aborgue has no desktop inference bridge.
 
-Supertonic TTS is an open-source, on-device text-to-speech application. This service is provided by the developer at no cost and is intended for use as is.
+Android supplies text to the engine. A client using the selected language receives synthesized audio in the active voice, including a custom voice if selected. Clients receive a language profile rather than the list of private references.
 
-This page is used to inform users regarding the policies with the collection, use, and disclosure of Personal Information if anyone decides to use the Service.
+Recording asks for microphone permission. File import uses Android’s picker. Use only your own voice or one you have permission to use. Raw recording buffers are temporary. Mini saves an encoded voice and the transcript. Pocket saves a WAV and may cache voice features. They are kept in app-private storage excluded from backup. Deleting a voice removes its saved reference and associated voice cache. Deleting a model removes its voices. Files selected from another app remain at their original location.
 
-## Information Collection and Use
-
-Supertonic TTS **does not collect, store, or transmit any personal data**.
-
-*   **Offline Processing:** All text-to-speech synthesis is performed locally on your device using ONNX Runtime and a native Rust core. Your text, generated audio, and pronunciation dictionaries never leave your device.
-*   **Permissions:** The app requests certain permissions strictly for core functionality:
-    *   **Internet:** Used for downloading additional models (if applicable) and standard Android library updates.
-    *   **Storage (READ_EXTERNAL_STORAGE):** Used to read ebook files or documents for text extraction.
-    *   **Foreground Service:** Used to allow continuous audio playback while the app is in the background or when the screen is off.
-    *   **Wake Lock:** Ensures the device doesn't sleep during synthesis or playback.
-*   **No Tracking:** We do not use any third-party analytics, tracking SDKs, or advertising libraries. No cookies, device identifiers, or user behavior data is collected.
-
-## Changes to This Privacy Policy
-
-I may update our Privacy Policy from time to time. You are advised to review this page periodically for any changes. Any changes will be posted on this page and are effective immediately.
-
-## Contact Us
-
-If you have any questions or suggestions about this Privacy Policy, please contact:
-
-**Email:** dev.brahmadeo@gmail.com
+The pronunciation dictionary stays on the device unless you export it using the share sheet. Existing reader files from prior versions are not automatically erased by this update.

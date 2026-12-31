@@ -86,6 +86,10 @@ jobs:
           fi
           echo "build_bundle=${BUILD_BUNDLE}" >> $GITHUB_OUTPUT
 
+      - name: Build mobile speech runtimes
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: bash scripts/android-engines.sh
       - name: Build Release APK (arm64 only)
         run: ./gradlew assembleRelease -PrustTargets=arm64
 

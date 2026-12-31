@@ -19,7 +19,7 @@ jobs:
       (github.event.action == 'labeled' && github.event.label.name == 'validate') ||
       (github.event.action != 'labeled' && !github.event.pull_request.draft)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,30 +51,12 @@ jobs:
       - name: Run native regression tests
         working-directory: rust
         run: cargo test --locked --lib
-      - name: Install CMake for experimental Orpheus
-        shell: bash
-        run: |
-          set -euo pipefail
-          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
-          if [[ -z "$sdk" || ! -d "$sdk" ]]; then
-            echo "::error::Android SDK directory is missing"
-            exit 1
-          fi
-          if [[ ! -x "$sdk/cmake/3.22.1/bin/cmake" ]]; then
-            manager="$(command -v sdkmanager || true)"
-            if [[ -z "$manager" ]]; then
-              manager="$(find "$sdk/cmdline-tools" -path '*/bin/sdkmanager' -type f -print 2>/dev/null | sort -V | tail -n 1 || true)"
-            fi
-            if [[ -z "$manager" || ! -x "$manager" ]]; then
-              echo "::error::Android SDK command-line tools are missing; install command-line tools before CMake"
-              exit 1
-            fi
-            "$manager" --sdk_root="$sdk" "cmake;3.22.1"
-          fi
-          "$sdk/cmake/3.22.1/bin/cmake" --version
-          echo "$sdk/cmake/3.22.1/bin" >> "$GITHUB_PATH"
+      - name: Build ARM64 speech runtimes
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: bash scripts/android-engines.sh
       - name: Run Android unit tests
-        run: ./gradlew testDebugUnitTest -PrustTargets=arm64 -PorpheusExperimental=true
+        run: ./gradlew testDebugUnitTest -PrustTargets=arm64
       - name: Build APK with persistent signing identity
         if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
         env:
@@ -95,7 +77,7 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ABORGUE_KEYSTORE"
           unset KEYSTORE_BASE64
           keytool -list -keystore "$ABORGUE_KEYSTORE" -storepass:env ABORGUE_STORE_PASSWORD -alias "$ABORGUE_KEY_ALIAS"
-          ./gradlew assembleDebug -PrustTargets=arm64 -PorpheusExperimental=true -PstableCiSigning=true
+          ./gradlew assembleDebug -PrustTargets=arm64 -PstableCiSigning=true
           sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
           signer="$(find "$sdk/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
           test -x "$signer"

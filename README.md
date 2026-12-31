@@ -1,176 +1,40 @@
 # Aborgue TTS
 
-Motor de síntese de voz offline para Android, derivado do [Supertonic para Android](https://github.com/DevGitPit/supertonic-android). O app salva a escolha do modelo por idioma e pode ser usado como mecanismo de leitura do sistema.
+Motor de voz offline para Android, derivado do [Supertonic para Android](https://github.com/DevGitPit/supertonic-android). A síntese roda no telefone. O app configura o serviço de voz do Android e permite testar frases e ajustar vozes.
 
-## Expressive Lite v2
+## Configuração
 
-Selecione o modelo V3 e aguarde o download. Os seis perfis de voz acompanham o app e aparecem na lista de vozes do V3. Para narração em português brasileiro, escolha **Expressive Lite · PT-BR**.
+1. Em **Setup**, escolha um idioma e instale um modelo. O primeiro modelo disponível para o idioma é usado automaticamente quando não há uma preferência válida.
+2. Em **Test**, escolha uma voz e ouça uma frase. Para trocar o motor desse idioma, toque em **Use for**. O idioma também fica salvo como preferência do serviço.
+3. Em **Tune**, ajuste a velocidade, as pausas e os controles específicos. As mudanças na voz ativa valem para as próximas solicitações do Android. O dicionário e os tempos personalizados de pontuação são compartilhados.
+4. Em **Setup → Android TTS settings**, selecione Aborgue como mecanismo preferido.
 
-Para variar a interpretação, experimente uma frase por vez com a voz F1.
+## Modelos
 
-- `[happy] Até que enfim você chegou!`
-- `[sad:0.7] A casa ficou em silêncio.`
-- `[emphasis] A próxima parada é Manaus.`
+Os pesos ficam fora do APK. Use fontes confiáveis e consulte as condições de cada modelo. Alguns repositórios exigem login e aceite dos termos no navegador. Para selecionar vários arquivos no Android, pressione o primeiro e toque nos demais.
 
-Também há suporte para `[angry]`, `[fearful]`, `[narration]` e `[neutral]`. Os perfis usam o motor V3 e funcionam na reprodução, na exportação e no serviço de voz do Android. O manifesto do pacote indica uso pessoal e não comercial. Veja os [créditos dos perfis](app/src/main/assets/v3/expressive_lite/THIRD_PARTY_NOTICES.md).
+| Motor | Instalação | Ajustes |
+| --- | --- | --- |
+| Supertonic 1, 2 e 3 | Download pelo app. O v3 inclui os estilos Expressive Lite. | Passos de difusão, ganho, sibilância e mistura de vozes |
+| [NeuTTS Mini 1](https://huggingface.co/neuphonic/neutts-mini-1) | Selecione neutts-backbone-q8_0.gguf e neutts-decoder-q8_0.gguf juntos. Junte neutts-voice-encoder-q8_0.gguf para criar vozes. Para japonês, use um ZIP com esses arquivos na raiz e a pasta japanese/. | Voz de fábrica ou criada, velocidade e pausas |
+| [Gradium Phonon](https://github.com/gradium-ai/xn-ptts#model-setup) | Selecione config.json, tokenizer.json, model.q8.gguf ou model.safetensors e a voz default-voice.safetensors. Um ZIP também pode incluir voices/ ou embeddings/. Um checkpoint por vez. | Vozes do pacote e temperatura |
+| [Pocket TTS](https://github.com/The-unknown-Shadowman/PocketTTS-Android-Engine#language-packs) | Importe o ZIP Android do idioma com manifest.json, models/ e uma referência WAV em voices/. | Temperatura, passos de fluxo e voz de referência |
 
-## Projeto original
+## Criar uma voz
 
-Os links de distribuição a seguir são do Supertonic original.
+Em **Test → Create a voice**, confirme que pode usar a voz. Importe um áudio ou grave de 3 a 15 segundos em ambiente silencioso. Prefira 5 a 8 segundos com uma pessoa falando. No Mini, transcreva o trecho exatamente. Dê um nome e toque em **Save and select**. Use **Play** para ouvir uma frase diferente. **Delete voice** exclui a voz selecionada. A remoção de um pacote também apaga as vozes criadas nele.
 
-### Download Options
+## Build ARM64
 
-* **Stable Release:** Available now on [F-Droid](https://f-droid.org/packages/com.brahmadeo.supertonic.tts/)
-* **Stable Release:** Available on [Google Play Store](https://play.google.com/store/apps/details?id=com.brahmadeo.supertonic.tts)
+Use JDK 17, Android SDK 37, NDK r29, CMake, Rust estável e o alvo aarch64-linux-android. Configure ANDROID_HOME e ANDROID_NDK_HOME. A preparação baixa fontes em revisões fixas e compila as bibliotecas para o telefone. Sem essa etapa, apenas Supertonic estará disponível em um checkout limpo. Consulte .github/workflows/prosody-ci.yml para o preparo do Rust e do linker.
 
----
-
-> **Note:** This repository currently tracks both versions of the application.
-
----
-
-## Adding or Improving Language Support (Submit a PR)
-
-We welcome community contributions to support new languages or improve existing ones. The text-processing pipeline works as follows:
-1. **Kotlin Text Normalizer**: Expands shorthand notations (numbers, currency, percentages, ranges) into full spoken words (in the target language).
-2. **JNI / Rust Chunker**: Receives the normalized text and splits it into optimal sentences and audio chunks (maximum 300 characters, or 120 for CJK languages).
-
-To add or improve support for a language, follow these steps:
-
-### 1. High-Level Text Normalization (Kotlin)
-
-Text normalization prevents the engine from reading symbols literally (e.g. pronouncing "3" as English "three" instead of Hindi "तीन").
-
-- **Path:** [`app/src/main/java/com/brahmadeo/supertonic/tts/utils/TextNormalizer.kt`](app/src/main/java/com/brahmadeo/supertonic/tts/utils/TextNormalizer.kt)
-- **Action:** Add a routing check for your language prefix inside the `normalize` function, and implement your language-specific normalization logic:
-
-```kotlin
-// Inside TextNormalizer.normalize()
-if (lowerLang.startsWith("hi")) {
-    return normalizeHindi(processedText)
-}
+```sh
+bash scripts/android-engines.sh
+./gradlew testDebugUnitTest assembleDebug -PrustTargets=arm64
 ```
 
-```kotlin
-// Example: Implementation of normalizeHindi
-private fun normalizeHindi(text: String): String {
-    // 1. Convert native scripts digits to latin digits (e.g. ०-९ -> 0-9)
-    var normalized = convertDevanagariDigits(text)
-    
-    // 2. Format ranges (e.g. "10-15" -> "10 से 15")
-    val rangePattern = Pattern.compile("\\b(\\d+)\\s*[-–—]\\s*(\\d+)\\b")
-    // Replace logic ...
+O script usa o [runtime NeuTTS](https://github.com/neuphonic/neutts), [xn-ptts](https://github.com/gradium-ai/xn-ptts) e [Pocket TTS Android Engine](https://github.com/The-unknown-Shadowman/PocketTTS-Android-Engine). Os avisos acompanham a compilação. Pocket usa a ABI ONNX 1.20 com o runtime 1.31 do app. Verifique essa combinação nos aparelhos de destino antes de distribuir.
 
-    // 3. Format currency (e.g. "₹500" -> "500 रुपये")
-    val currencyPattern = Pattern.compile("(?:\\bINR|₹)\\s*(\\d+(?:\\.\\d+)?)\\b")
-    // Replace logic ...
+## Validação em aparelho
 
-    // 4. Convert remaining digits to words using NumberUtils
-    val numberPattern = Pattern.compile("\\b(\\d+(?:\\.\\d+)?)\\b")
-    // Replace each match using NumberUtils.convertHindi or NumberUtils.convertHindiDouble
-    return normalized
-}
-```
-
-### 2. Number to Word Expansion (Kotlin)
-
-- **Path:** [`app/src/main/java/com/brahmadeo/supertonic/tts/utils/NumberUtils.kt`](app/src/main/java/com/brahmadeo/supertonic/tts/utils/NumberUtils.kt)
-- **Action:** Implement utility functions to convert integer and decimal values into spoken words:
-
-```kotlin
-// Example signature:
-fun convertHindi(n: Long): String
-fun convertHindiDouble(d: Double): String
-```
-
-### 3. Sentence Splitting and Chunking (Rust)
-
-The JNI layer delegates text chunking to Rust, ensuring the display UI in `PlaybackActivity` matches the underlying audio chunks.
-
-- **Paths:** 
-  - [`rust/src/lang/mod.rs`](rust/src/lang/mod.rs) (Language Normalizer Registry)
-  - `rust/src/lang/<lang_code>.rs` (Language normalizer implementation)
-  - `rust/src/lang/configs/<lang_code>.json` (JSON config for abbreviations)
-- **Action:** 
-  1. Add your language configuration JSON containing punctuation splits, abbreviations, and rules.
-  2. Implement the `LanguageNormalizer` trait for your language:
-     ```rust
-     pub struct HindiNormalizer;
-     impl LanguageNormalizer for HindiNormalizer {
-         fn preprocess(&self, text: &str) -> String { ... }
-         fn split_sentences(&self, text: &str) -> Vec<String> { ... }
-         fn max_chunk_len(&self) -> usize { 300 }
-         fn should_wrap_tags(&self) -> bool { false }
-     }
-     ```
-  3. Register your normalizer in the `get_normalizer` factory function in `rust/src/lang/mod.rs`.
-
-### 4. Language Selection UI and Resources (Kotlin)
-
-- **Paths:**
-  - [`app/src/main/res/values/strings.xml`](app/src/main/res/values/strings.xml)
-  - [`app/src/main/java/com/brahmadeo/supertonic/tts/MainActivity.kt`](app/src/main/java/com/brahmadeo/supertonic/tts/MainActivity.kt)
-- **Action:**
-  1. Declare the language display string in `strings.xml`:
-     ```xml
-     <string name="lang_hindi">Hindi</string>
-     ```
-  2. Add the string ID and language code mapping to the `languages` map in `MainActivity.kt`:
-     ```kotlin
-     R.string.lang_hindi to "hi"
-     ```
-
-### 5. Writing and Running Tests
-
-Always write tests for the normalization expansions and chunking rules to prevent regressions.
-
-- **Kotlin Tests Path:** [`app/src/test/java/com/brahmadeo/supertonic/tts/utils/TextNormalizerTest.kt`](app/src/test/java/com/brahmadeo/supertonic/tts/utils/TextNormalizerTest.kt)
-- **Run Rust Tests:**
-  ```bash
-  cd rust
-  cargo test
-  ```
-- **Run Kotlin Tests:**
-  ```bash
-  .\gradlew.bat testDebugUnitTest
-  ```
-
----
-
-## Pronunciation Dictionary (Lexicon) Import/Export Format
-
-To easily share or modify pronunciation rules, you can import and export them as a JSON file.
-
-### JSON Schema
-The file must be a JSON array containing objects with the following fields:
-* **`term`** (or **`word`**): The source text or word pattern you wish to replace. (Required)
-* **`replacement`** (or **`pronunciation`** / **`ipa`**): The target text to substitute. (Required)
-  * *Note: `replacement` is a plain-text substitution applied before synthesis, not phonetic IPA notation.*
-* **`ignoreCase`** (optional, default: `true`): Boolean specifying whether matching is case-insensitive.
-* **`isRegex`** (optional, default: `false`): Boolean specifying whether to treat the matching term as a regular expression pattern.
-
-### Example JSON
-```json
-[
-  {
-    "term": "LLMs",
-    "replacement": "L L Ems",
-    "ignoreCase": true,
-    "isRegex": false
-  },
-  {
-    "word": "read",
-    "pronunciation": "red",
-    "ignoreCase": false
-  }
-]
-```
-
----
-
-### Credits
-* [Supertonic](https://github.com/supertone-inc/supertonic) - For creating lightweight, high-performance, and great-sounding TTS models optimized for edge compute.
-* [Readium Kotlin Toolkit](https://github.com/readium/kotlin-toolkit) (BSD 3-Clause) - For EPUB and PDF parsing, manifest structures, and book rendering navigation.
-* [PdfBox-Android by Tom Roush](https://github.com/TomRoush/PdfBox-Android) (Apache 2.0) - For parsing and extracting text from PDF documents.
-* [jsoup](https://jsoup.org/) (MIT) - For cleaning, parsing, and normalising HTML content.
-* [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT) - For running cross-platform neural model inference on device.
+Teste a instalação limpa e a atualização com Supertonic já instalado. Em modo avião, compare a prévia com o serviço Android para português e inglês. Troque de modelo em apenas um idioma. Interrompa uma frase longa, retome e reinicie o processo. Verifique a gravação, a recusa da permissão, a importação de áudio, a exclusão da voz e a troca de vozes entre solicitações. Confirme que não há criação de voz em Supertonic, Phonon ou Mini sem encoder.

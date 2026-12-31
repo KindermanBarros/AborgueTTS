@@ -1,367 +1,62 @@
 package com.brahmadeo.supertonic.tts.service
 
-import android.speech.tts.SynthesisCallback
-import android.speech.tts.SynthesisRequest
-import android.speech.tts.TextToSpeech
-import android.speech.tts.TextToSpeechService
-import android.speech.tts.Voice
-import android.util.Log
-import android.content.Context
-import android.os.Build
-import com.brahmadeo.supertonic.tts.SupertonicTTS
-import com.brahmadeo.supertonic.tts.utils.AssetManager
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
-import java.io.File
-import java.io.FileOutputStream
-import java.io.IOException
+import android.media.AudioFormat
+import android.speech.tts.*
+import com.brahmadeo.supertonic.tts.*
 import java.util.Locale
-import kotlin.time.Duration.Companion.milliseconds
+import java.util.concurrent.atomic.AtomicBoolean
 
 class SupertonicTextToSpeechService : TextToSpeechService() {
-
-    private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
-    private var initJob: Job? = null
-
-    private val attributionContext: Context by lazy {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            createAttributionContext("supertonic_playback")
-        } else {
-            this
-        }
-    }
-
-    companion object {
-        const val VOLUME_BOOST_FACTOR = 2.5f
-    }
-
-    override fun onCreate() {
-        super.onCreate()
-        Log.i("SupertonicTTS", "Service created")
-        com.brahmadeo.supertonic.tts.utils.LexiconManager.load(this)
-        
-        initJob = serviceScope.launch(Dispatchers.IO) {
-            copyAssets()
-            val prefs = attributionContext.getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
-            val savedLang = prefs.getString("selected_lang", "en") ?: "en"
-            val modelVersion = AssetManager.preferredEngine(prefs, savedLang)
-
-            val modelPath = File(filesDir, "$modelVersion/onnx").absolutePath
-            val libPath = applicationInfo.nativeLibraryDir + "/libonnxruntime.so"
-
-            SupertonicTTS.initialize(modelPath, libPath)
-        }
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        serviceScope.cancel()
-    }
-
-    private fun getCurrentModelVersion(): String {
-        val prefs = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
-        val savedLang = prefs.getString("selected_lang", "en") ?: "en"
-        return AssetManager.preferredEngine(prefs, savedLang)
-    }
+    @Volatile private var cancellation = AtomicBoolean()
 
     override fun onIsLanguageAvailable(lang: String?, country: String?, variant: String?): Int {
-        val language = normalizeLanguage(lang)
-        val prefs = attributionContext.getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
-        val modelVersion = AssetManager.preferredEngine(prefs, language)
-        
-        if (AssetManager.isLanguageSupported(modelVersion, language)) {
-            val modelDir = File(filesDir, "$modelVersion/onnx")
-            return if (modelDir.exists()) {
-                if (!country.isNullOrEmpty()) TextToSpeech.LANG_COUNTRY_AVAILABLE else TextToSpeech.LANG_AVAILABLE
-            } else {
-                TextToSpeech.LANG_MISSING_DATA
-            }
-        }
-        return TextToSpeech.LANG_NOT_SUPPORTED
+        val code = language(lang) ?: return TextToSpeech.LANG_NOT_SUPPORTED
+        return if (active(code).ready(this,code)) TextToSpeech.LANG_AVAILABLE else TextToSpeech.LANG_MISSING_DATA
     }
+    override fun onLoadLanguage(lang: String?, country: String?, variant: String?) =
+        onIsLanguageAvailable(lang,country,variant)
 
     override fun onGetLanguage(): Array<String> {
-        val prefs = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
-        val selectedLang = prefs.getString("selected_lang", "en") ?: "en"
-        
-        return when(selectedLang) {
-            "ko" -> arrayOf("kor", "KOR", "")
-            "es" -> arrayOf("spa", "ESP", "")
-            "pt" -> arrayOf("por", "PRT", "")
-            "fr" -> arrayOf("fra", "FRA", "")
-            "ja" -> arrayOf("jpn", "JPN", "")
-            "ar" -> arrayOf("ara", "ARA", "")
-            "bg" -> arrayOf("bul", "BGR", "")
-            "cs" -> arrayOf("ces", "CZE", "")
-            "da" -> arrayOf("dan", "DNK", "")
-            "de" -> arrayOf("deu", "DEU", "")
-            "el" -> arrayOf("ell", "GRC", "")
-            "et" -> arrayOf("est", "EST", "")
-            "fi" -> arrayOf("fin", "FIN", "")
-            "hi" -> arrayOf("hin", "IND", "")
-            "hr" -> arrayOf("hrv", "HRV", "")
-            "hu" -> arrayOf("hun", "HUN", "")
-            "id" -> arrayOf("ind", "IDN", "")
-            "it" -> arrayOf("ita", "ITA", "")
-            "lt" -> arrayOf("lit", "LTU", "")
-            "lv" -> arrayOf("lav", "LVA", "")
-            "nl" -> arrayOf("nld", "NLD", "")
-            "pl" -> arrayOf("pol", "POL", "")
-            "ro" -> arrayOf("ron", "ROU", "")
-            "ru" -> arrayOf("rus", "RUS", "")
-            "sk" -> arrayOf("slk", "SVK", "")
-            "sl" -> arrayOf("slv", "SVN", "")
-            "sv" -> arrayOf("swe", "SWE", "")
-            "tr" -> arrayOf("tur", "TUR", "")
-            "uk" -> arrayOf("ukr", "UKR", "")
-            "vi" -> arrayOf("vie", "VNM", "")
-            else -> arrayOf("eng", "USA", "")
-        }
+        val saved = language(settings.getString("selected_lang","en")) ?: "en"
+        val code = if(active(saved).ready(this,saved)) saved else languages.firstOrNull { active(it).ready(this,it) } ?: saved
+        return arrayOf(Locale.forLanguageTag(code).isO3Language,"","")
     }
 
-    override fun onLoadLanguage(lang: String?, country: String?, variant: String?): Int {
-        return onIsLanguageAvailable(lang, country, variant)
+    // Only the approved per-language profile is exposed. Client apps cannot enumerate private recordings.
+    override fun onGetVoices(): List<Voice> = languages.filter { active(it).ready(this,it) }.map {
+        Voice("aborgue-$it",Locale.forLanguageTag(it),Voice.QUALITY_HIGH,Voice.LATENCY_NORMAL,false, emptySet())
     }
-
-    override fun onLoadVoice(voiceName: String?): Int {
-        if (voiceName == null) return TextToSpeech.ERROR
-        if (voiceName.contains("-supertonic-")) {
-            val langPrefix = voiceName.substringBefore("-supertonic-")
-            val styleName = voiceName.substringAfter("-supertonic-")
-            val prefs = attributionContext.getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
-            val modelVersion = AssetManager.preferredEngine(prefs, langPrefix)
-            if (AssetManager.isLanguageSupported(modelVersion, langPrefix)) {
-                val sanitizedStyleName = File(styleName).name
-                val file = File(filesDir, "$modelVersion/voice_styles/$sanitizedStyleName.json")
-                if (file.exists()) return TextToSpeech.SUCCESS
-            }
-        }
-        return TextToSpeech.ERROR
+    override fun onGetDefaultVoiceNameFor(lang: String?, country: String?, variant: String?): String? =
+        language(lang)?.takeIf { active(it).ready(this,it) }?.let { "aborgue-$it" }
+    override fun onIsValidVoiceName(voiceName: String?): Int =
+        if(onGetVoices().any { it.name==voiceName }) TextToSpeech.SUCCESS else TextToSpeech.ERROR
+    override fun onLoadVoice(voiceName: String?) = onIsValidVoiceName(voiceName)
+    override fun onStop() { cancellation.set(true) }
+    override fun onDestroy() {
+        onStop()
+        kotlin.concurrent.thread { Speech.unload() }
+        super.onDestroy()
     }
-
-    override fun onGetDefaultVoiceNameFor(lang: String?, country: String?, variant: String?): String {
-        val prefs = getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
-        val selected = prefs.getString("selected_voice", "F1_Expressive_PTBR.json") ?: "F1_Expressive_PTBR.json"
-        val voiceName = if (selected.endsWith(".json")) selected.substringBeforeLast(".") else selected
-        
-        val prefix = normalizeLanguage(lang)
-        return "$prefix-supertonic-$voiceName"
-    }
-
-    override fun onGetVoices(): List<Voice> {
-        val modelVersion = getCurrentModelVersion()
-        val voicesList = mutableListOf<Voice>()
-        val voiceNames = mutableListOf("M1", "M2", "M3", "M4", "M5", "F1", "F2", "F3", "F4", "F5")
-
-        val voiceStyleDir = File(filesDir, "$modelVersion/voice_styles")
-        if (voiceStyleDir.exists()) {
-            val files = voiceStyleDir.listFiles { _, name -> name.endsWith(".json") }
-            files?.forEach { file ->
-                val nameWithoutExt = file.name.removeSuffix(".json")
-                if (!voiceNames.contains(nameWithoutExt)) {
-                    voiceNames.add(nameWithoutExt)
+    override fun onSynthesizeText(request: SynthesisRequest, callback: SynthesisCallback) {
+        val stop = AtomicBoolean()
+        cancellation=stop
+        val ok = runCatching {
+            val code = requireNotNull(language(request.voiceName?.takeIf { it.startsWith("aborgue-") }?.removePrefix("aborgue-"))
+                ?: language(request.language))
+            Speech.render(this,active(code),code,request.charSequenceText.toString(),stop,request.speechRate,request.pitch,
+                start={ check(callback.start(it,AudioFormat.ENCODING_PCM_16BIT,1)==TextToSpeech.SUCCESS) }) { bytes ->
+                var offset=0
+                while(offset<bytes.size && !stop.get()) {
+                    val size=minOf(bytes.size-offset,callback.maxBufferSize)
+                    if(size<=0 || callback.audioAvailable(bytes,offset,size)!=TextToSpeech.SUCCESS) break
+                    offset+=size
                 }
+                offset==bytes.size
             }
+        }.isSuccess
+        if(!stop.get()) {
+            if(!ok) callback.error()
+            callback.done()
         }
-
-        val supportedLangs = when (modelVersion) {
-            "v1" -> listOf("en")
-            "v2" -> listOf("en", "ko", "es", "pt", "fr")
-            else -> listOf(
-                "en", "ko", "ja", "ar", "bg", "cs", "da", "de", "el", "es", "et", "fi", "fr", "hi", "hr",
-                "hu", "id", "it", "lt", "lv", "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "tr", "uk", "vi"
-            )
-        }
-
-        val modelDir = File(filesDir, "$modelVersion/onnx")
-        if (modelDir.exists()) {
-            supportedLangs.forEach { langCode ->
-                val locale = Locale.forLanguageTag(langCode)
-                voiceNames.forEach { name ->
-                    voicesList.add(Voice("$langCode-supertonic-$name", locale, Voice.QUALITY_VERY_HIGH, Voice.LATENCY_NORMAL, false, setOf()))
-                }
-            }
-        }
-
-        return voicesList
-    }
-
-    override fun onStop() {
-        SupertonicTTS.setCancelled(true)
-    }
-
-    private fun normalizeLanguage(lang: String?): String {
-        if (lang == null) return "en"
-        val l = lang.lowercase(Locale.ROOT)
-        return when {
-            l.startsWith("en") || l.startsWith("eng") -> "en"
-            l.startsWith("ko") || l.startsWith("kor") -> "ko"
-            l.startsWith("es") || l.startsWith("spa") -> "es"
-            l.startsWith("pt") || l.startsWith("por") -> "pt"
-            l.startsWith("fr") || l.startsWith("fra") || l.startsWith("fre") -> "fr"
-            l.startsWith("ja") || l.startsWith("jpn") -> "ja"
-            l.startsWith("ar") || l.startsWith("ara") -> "ar"
-            l.startsWith("bg") || l.startsWith("bul") -> "bg"
-            l.startsWith("cs") || l.startsWith("ces") || l.startsWith("cze") -> "cs"
-            l.startsWith("da") || l.startsWith("dan") -> "da"
-            l.startsWith("de") || l.startsWith("deu") || l.startsWith("ger") -> "de"
-            l.startsWith("el") || l.startsWith("ell") || l.startsWith("gre") -> "el"
-            l.startsWith("et") || l.startsWith("est") -> "et"
-            l.startsWith("fi") || l.startsWith("fin") -> "fi"
-            l.startsWith("hi") || l.startsWith("hin") -> "hi"
-            l.startsWith("hr") || l.startsWith("hrv") -> "hr"
-            l.startsWith("hu") || l.startsWith("hun") -> "hu"
-            l.startsWith("id") || l.startsWith("ind") -> "id"
-            l.startsWith("it") || l.startsWith("ita") -> "it"
-            l.startsWith("lt") || l.startsWith("lit") -> "lt"
-            l.startsWith("lv") || l.startsWith("lav") -> "lv"
-            l.startsWith("nl") || l.startsWith("nld") || l.startsWith("dut") -> "nl"
-            l.startsWith("pl") || l.startsWith("pol") -> "pl"
-            l.startsWith("ro") || l.startsWith("ron") || l.startsWith("rum") -> "ro"
-            l.startsWith("ru") || l.startsWith("rus") -> "ru"
-            l.startsWith("sk") || l.startsWith("slk") || l.startsWith("slo") -> "sk"
-            l.startsWith("sl") || l.startsWith("slv") -> "sl"
-            l.startsWith("sv") || l.startsWith("swe") -> "sv"
-            l.startsWith("tr") || l.startsWith("tur") -> "tr"
-            l.startsWith("uk") || l.startsWith("ukr") -> "uk"
-            l.startsWith("vi") || l.startsWith("vie") -> "vi"
-            else -> "en"
-        }
-    }
-
-    private val textNormalizer = com.brahmadeo.supertonic.tts.utils.TextNormalizer()
-
-    override fun onSynthesizeText(request: SynthesisRequest?, callback: SynthesisCallback?) {
-        if (request == null || callback == null) return
-        SupertonicTTS.setCancelled(false)
-        runBlocking {
-            withTimeoutOrNull(5000.milliseconds) {
-                initJob?.join()
-            }
-        }
-        val rawText = request.charSequenceText?.toString() ?: return
-        val effectiveSpeed = (request.speechRate / 100.0f).coerceIn(SupertonicTTS.MIN_SPEED, SupertonicTTS.MAX_NEURAL_SPEED)
-        callback.start(SupertonicTTS.getAudioSampleRate(), android.media.AudioFormat.ENCODING_PCM_16BIT, 1)
-        
-        val requestedVoice = request.voiceName
-        val requestedLang = normalizeLanguage(request.language)
-        val prefs = attributionContext.getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)
-
-        val modelVersion = if (requestedVoice != null && requestedVoice.contains("-supertonic-")) {
-             val langPrefix = requestedVoice.substringBefore("-supertonic-")
-             AssetManager.preferredEngine(prefs, langPrefix)
-        } else {
-             AssetManager.preferredEngine(prefs, requestedLang)
-        }
-        
-        val voiceFile = if (requestedVoice != null && requestedVoice.contains("-supertonic-")) {
-            val fileName = requestedVoice.substringAfter("-supertonic-")
-            // Sanitize fileName to prevent path traversal
-            File(fileName).name + ".json"
-        } else {
-            prefs.getString("selected_voice", "F1_Expressive_PTBR.json") ?: "F1_Expressive_PTBR.json"
-        }
-
-        val voiceStyleDir = File(filesDir, "$modelVersion/voice_styles")
-        var stylePath = File(voiceStyleDir, voiceFile).absolutePath
-        if (!File(stylePath).exists()) {
-            val fallback = File(voiceStyleDir, "F1.json").takeIf { it.exists() }
-                ?: File(voiceStyleDir, "F3.json")
-            stylePath = fallback.absolutePath
-        }
-        
-        // Ensure stylePath is within the intended directory
-        if (!File(stylePath).canonicalPath.startsWith(voiceStyleDir.canonicalPath)) {
-            stylePath = File(voiceStyleDir, "F3.json").absolutePath
-        }
-        
-        // Handle Voice Mixing (Only if mixing is compatible with modelVersion)
-        val isMixing = prefs.getBoolean("is_mixing_enabled", false)
-        if (isMixing) {
-            val voice2 = prefs.getString("selected_voice_2", "M2.json") ?: "M2.json"
-            val stylePath2 = File(filesDir, "$modelVersion/voice_styles/$voice2").absolutePath
-            val alpha = prefs.getFloat("mix_alpha", 0.5f)
-            
-            if (File(stylePath).exists() && File(stylePath2).exists()) {
-                stylePath = "$stylePath;$stylePath2;$alpha"
-            }
-        }
-
-        val steps = prefs.getInt("diffusion_steps", 8)
-
-        // Ensure engine is initialized for the correct model
-        val modelPath = File(filesDir, "$modelVersion/onnx").absolutePath
-        val libPath = applicationInfo.nativeLibraryDir + "/libonnxruntime.so"
-        if (!SupertonicTTS.isInitialized(modelPath)) {
-            Log.i("SupertonicTTSService", "Reinitializing engine for $modelVersion at $modelPath")
-            SupertonicTTS.initialize(modelPath, libPath)
-        }
-        
-        try {
-            val sentences = SupertonicTTS.planText(rawText, requestedLang, getSharedPreferences("SupertonicPrefs", MODE_PRIVATE).getString("narration_profile", "natural") ?: "natural", com.brahmadeo.supertonic.tts.utils.PunctuationSettings.read(getSharedPreferences("SupertonicPrefs", MODE_PRIVATE)))
-            val pauseAssembler = com.brahmadeo.supertonic.tts.utils.AdaptivePauseAssembler()
-            var success = true
-            for (sentence in sentences) {
-                if (SupertonicTTS.isCancelled()) { success = false; break }
-
-                val isAdvancedEnabled = prefs.getBoolean("is_advanced_normalization", false)
-                val sibilanceMode = prefs.getInt("sibilance_reduction_mode", 1)
-                val resolved = com.brahmadeo.supertonic.tts.utils.ExpressiveStyleResolver.resolve(sentence.text, stylePath)
-                val normalizedText = textNormalizer.normalize(resolved.text, requestedLang, isAdvancedEnabled)
-
-                val audioData = SupertonicTTS.generateAudio(normalizedText, requestedLang, resolved.stylePath, effectiveSpeed, 0.0f, steps, VOLUME_BOOST_FACTOR, null, sibilanceMode)
-
-                if (audioData != null && audioData.isNotEmpty()) {
-                    val assembled = pauseAssembler.append(audioData, SupertonicTTS.getAudioSampleRate(), effectiveSpeed, sentence.pauseMs)
-                    var offset = 0
-                    while (offset < assembled.size) {
-                        if (SupertonicTTS.isCancelled()) { success = false; break }
-                        val length = callback.maxBufferSize.coerceAtMost(assembled.size - offset)
-                        if (length <= 0 || callback.audioAvailable(assembled, offset, length) != android.speech.tts.TextToSpeech.SUCCESS) {
-                            success = false
-                            break
-                        }
-                        offset += length
-                    }
-                    if (!success) break
-                }
-            }
-            if (success) callback.done() else callback.error()
-        } finally {
-            // Isolation handled in SupertonicTTS
-        }
-    }
-
-    private fun copyAssets() {
-        val filesDir = filesDir
-        val assetManager = assets
-
-        fun copyDir(assetPath: String, targetDir: File) {
-            if (!targetDir.exists()) targetDir.mkdirs()
-            val files = assetManager.list(assetPath) ?: return
-            for (filename in files) {
-                val fullAssetPath = "$assetPath/$filename"
-                val subFiles = assetManager.list(fullAssetPath)
-                if (!subFiles.isNullOrEmpty()) {
-                    copyDir(fullAssetPath, File(targetDir, filename))
-                } else {
-                    val file = File(targetDir, filename)
-                    try {
-                        assetManager.open(fullAssetPath).use { input ->
-                            FileOutputStream(file).use { output -> input.copyTo(output) }
-                        }
-                    } catch (_: IOException) { }
-                }
-            }
-        }
-
-        copyDir("v1", File(filesDir, "v1"))
-        copyDir("v2", File(filesDir, "v2"))
-        copyDir("v3", File(filesDir, "v3"))
     }
 }
